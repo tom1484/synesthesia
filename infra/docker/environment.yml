@@ -1,0 +1,23 @@
+# Conda layer of the remote ML environment (linux-64 only).
+# Edit this file, then run infra/docker/lock.sh to regenerate locks/.
+# The image is built from locks/, never from this file directly.
+name: rl
+channels:
+  - pytorch3d
+  - pytorch
+  - nvidia
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.8                 # Isaac Gym Preview 4 ships bindings for 3.6-3.8 only
+  - numpy=1.20.3               # pinned by upstream install.md; Isaac Gym uses np.float (removed in 1.24)
+  - pytorch=2.3.1              # matches upstream's mid-2024 conda install (pytorch-cuda=12.1)
+  - torchvision=0.18.1
+  - pytorch-cuda=12.1
+  - pytorch3d=0.7.8            # prebuilt py38_cu121_pyt231 build, no CUDA compile needed
+  - fvcore
+  - iopath
+  - mkl<2024.1                 # pytorch-channel builds fail to import with newer MKL (iJIT_NotifyEvent)
+  - fsspec                     # torch metadata requires it; not pulled in by the pytorch channel build
+  - setuptools<70             # Isaac Gym setup.py (editable install) on Python 3.8
+  - pip

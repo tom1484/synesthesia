@@ -1,0 +1,38 @@
+# Copy to infra/config.yaml (git-ignored) and fill in. Unset keys use the
+# defaults in infra/cli/gpu_cli.py (DEFAULTS).
+project: in-hand-rotation            # GCS prefix and instance labels
+
+image:
+  repository: ghcr.io/<github-user>/synesthesia-env   # where `gpu image build --push` pushes
+  # ref: <repo>:<tag>@sha256:...     # override infra/docker/IMAGE
+
+gcs:
+  bucket: null                       # e.g. my-project-mlinfra; null disables GCS features
+  location: US
+  service_account: mlinfra-instances # created by `gpu gcs-setup`, object access to this bucket only
+  key_file: ~/.config/mlinfra/in-hand-rotation-gcs-sa.json   # copied to instances by `gpu init`
+
+isaacgym:
+  archive: ~/Downloads/IsaacGym_Preview_4_Package.tar.gz     # from developer.nvidia.com/isaac-gym
+  sha256: null                       # verified on the instance before install
+  # gcs_uri: gs://<bucket>/shared/isaacgym/IsaacGym_Preview_4_Package.tar.gz
+
+vast:
+  ssh_key: ~/.ssh/vast_ed25519       # `gpu setup-ssh` creates and registers it
+  disk_gb: 60
+  max_price: 0.60                    # $/hr ceiling for automatic offer selection
+  gpus: [RTX_4060, RTX_4060_Ti, RTX_3060, RTX_3070, RTX_4070]
+  min_reliability: 0.98
+  min_cuda: 12.1                     # host driver must support the image's CUDA 12.1
+  min_inet_down: 200
+  verified: true
+
+sky:
+  accelerators: "RTX3060:1"          # SkyPilot catalog name (see `sky gpus list -a --infra vast`)
+  disk_gb: 60
+
+wandb:
+  key_file: null                     # file containing a W&B API key, copied to instances
+
+limits:
+  max_instances: 2

@@ -1,0 +1,5 @@
+# Build context is infra/. Only these paths go into the image.
+*
+!docker/locks/
+!docker/files/
+!remote/

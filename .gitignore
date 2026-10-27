@@ -1,3 +1,11 @@
 *.egg-info
 __pycache__
 *.pyc
+# mlinfra (infra/): local state, user config, training outputs
+.mlinfra/
+infra/config.yaml
+runs/
+outputs/
+wandb/
+videos/
+demonstration-*/

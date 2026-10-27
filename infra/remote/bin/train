@@ -1,0 +1,139 @@
+#!/usr/bin/env bash
+# Start a training command in a detached tmux session with run metadata.
+#
+#   train [--name NAME] [--ckpt-auto SECS] [--no-attach] -- CMD [ARGS...]
+#   train ls                 list local runs and whether they are running
+#   train attach [RUN]       attach to a run's tmux session (default: latest)
+#   train stop [RUN]         send Ctrl-C to a run's session
+#
+# The command runs in /workspace/project. These placeholders in CMD/ARGS are
+# replaced: {RUN_ID} {CKPT_DIR} {OUT_DIR}. The same values are exported as
+# MLINFRA_RUN_ID, MLINFRA_CKPT_DIR, MLINFRA_OUT_DIR.
+#
+# Example (in-hand-rotation):
+#   train --name x-axis --ckpt-auto 300 -- scripts/teacher_axis.sh 0 \
+#     ++train.params.config.train_dir={CKPT_DIR} wandb_activate=False
+. /opt/mlinfra/lib/common.sh
+
+session_of() { echo "train-$1"; }
+is_running() { run_active "$1"; }
+
+case "${1:-}" in
+  ls)
+    printf '%-40s %-8s %s\n' RUN STATE STARTED
+    for d in $(ls -1t "$OUT_ROOT" 2>/dev/null); do
+      state=finished; is_running "$d" && state=running
+      started=$(python -c 'import json,sys; print(json.load(open(sys.argv[1])).get("start_time",""))' "$OUT_ROOT/$d/metadata/run.json" 2>/dev/null || true)
+      printf '%-40s %-8s %s\n' "$d" "$state" "$started"
+    done
+    exit 0 ;;
+  attach)
+    run=$(resolve_run "${2:-latest}")
+    exec tmux attach -t "=$(session_of "$run")" ;;
+  stop)
+    run=$(resolve_run "${2:-latest}")
+    is_running "$run" || die "run $run is not running"
+    tmux send-keys -t "=$(session_of "$run")" C-c
+    log "sent Ctrl-C to $(session_of "$run")"
+    exit 0 ;;
+esac
+
+NAME=run
+AUTO=""
+ATTACH=1
+[ -t 0 ] && [ -t 1 ] || ATTACH=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME=$2; shift 2 ;;
+    --ckpt-auto) AUTO=$2; shift 2 ;;
+    --no-attach) ATTACH=0; shift ;;
+    --) shift; break ;;
+    -h|--help) sed -n '2,16p' "$0"; exit 0 ;;
+    *) die "unknown option $1 (put the training command after --)" ;;
+  esac
+done
+[ $# -gt 0 ] || die "no command given. Usage: train [--name NAME] [--ckpt-auto SECS] -- CMD [ARGS...]"
+[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "--name may only contain letters, digits, '.', '_' and '-'"
+[ -n "$(ls -A "$PROJECT_DIR" 2>/dev/null)" ] || die "$PROJECT_DIR is empty. Run 'gpu sync-up ${MLINFRA_ALIAS:-<alias>}' locally first."
+
+RUN_ID="$(date -u +%Y%m%d-%H%M%S)-$NAME"
+CKPT_DIR=$CKPT_ROOT/$RUN_ID
+OUT_DIR=$OUT_ROOT/$RUN_ID
+mkdir -p "$CKPT_DIR" "$OUT_DIR"/{logs,metadata,artifacts}
+
+args=()
+for a in "$@"; do
+  a=${a//\{RUN_ID\}/$RUN_ID}; a=${a//\{CKPT_DIR\}/$CKPT_DIR}; a=${a//\{OUT_DIR\}/$OUT_DIR}
+  args+=("$a")
+done
+
+# --- Metadata: source revision (from the last sync), source snapshot, environment
+tar -C "$PROJECT_DIR" -czf "$OUT_DIR/metadata/source.tar.gz" \
+  --exclude=.git --exclude=runs --exclude=outputs --exclude=wandb --exclude=videos \
+  --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pth' --exclude='demonstration-*' . 2>/dev/null || true
+cp "$RUNTIME/sync/state.json" "$OUT_DIR/metadata/sync-state.json" 2>/dev/null || true
+nvidia-smi > "$OUT_DIR/metadata/nvidia-smi.txt" 2>&1 || true
+python - "$OUT_DIR/metadata/run.json" "$RUN_ID" "$CKPT_DIR" "$OUT_DIR" "${args[@]}" <<'PY'
+import json, os, subprocess, sys, datetime
+out, run_id, ckpt_dir, out_dir, *cmd = sys.argv[1:]
+def sh(c):
+    try: return subprocess.check_output(c, shell=True, text=True, stderr=subprocess.DEVNULL).strip()
+    except Exception: return None
+sync = {}
+try: sync = json.load(open("/workspace/runtime/sync/state.json"))
+except Exception: pass
+prefix = os.environ.get("MLINFRA_GCS_PREFIX")
+meta = {
+    "run_id": run_id,
+    "start_time": datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ"),
+    "command": cmd,
+    "cwd": "/workspace/project",
+    "instance_alias": os.environ.get("MLINFRA_ALIAS"),
+    "project": os.environ.get("MLINFRA_PROJECT"),
+    "image": os.environ.get("MLINFRA_IMAGE"),
+    "image_version": os.environ.get("MLINFRA_IMAGE_VERSION"),
+    "gpu": sh("nvidia-smi --query-gpu=name,driver_version,memory.total --format=csv,noheader"),
+    "source": {
+        "git_commit": sync.get("local_commit"),
+        "git_dirty": sync.get("local_dirty"),
+        "synced_at": sync.get("synced_at"),
+        "snapshot": "metadata/source.tar.gz",
+        "note": "Remote working tree has no .git; commit is the local HEAD at last sync-up/down.",
+    },
+    "local_paths": {"checkpoints": ckpt_dir, "outputs": out_dir},
+    "gcs_paths": {"experiment": f"{prefix}/experiments/{run_id}"} if prefix else None,
+}
+json.dump(meta, open(out, "w"), indent=2)
+PY
+
+# --- Run script executed inside tmux
+{
+  echo '#!/usr/bin/env bash'
+  echo '. /opt/mlinfra/profile.sh'
+  printf 'export MLINFRA_RUN_ID=%q MLINFRA_CKPT_DIR=%q MLINFRA_OUT_DIR=%q\n' "$RUN_ID" "$CKPT_DIR" "$OUT_DIR"
+  echo 'cd /workspace/project'
+  printf '%q ' "${args[@]}"; echo '2>&1 | tee -a "$MLINFRA_OUT_DIR/logs/train.log"'
+  echo 'code=${PIPESTATUS[0]}'
+  echo 'printf "{\"exit_code\": %d, \"end_time\": \"%s\"}\n" "$code" "$(date -u +%FT%TZ)" > "$MLINFRA_OUT_DIR/metadata/exit.json"'
+  echo 'echo; echo "[train] $MLINFRA_RUN_ID exited with code $code"'
+  echo 'exit $code'
+} > "$OUT_DIR/run.sh"
+chmod +x "$OUT_DIR/run.sh"
+
+# remain-on-exit keeps the final output visible after the command finishes;
+# run_active() tells finished sessions apart by their dead pane.
+tmux new-session -d -s "$(session_of "$RUN_ID")" -x 220 -y 50 "bash $OUT_DIR/run.sh" \; \
+  set-window-option -t "$(session_of "$RUN_ID")" remain-on-exit on
+log "started $RUN_ID in tmux session $(session_of "$RUN_ID")"
+log "  checkpoints: $CKPT_DIR"
+log "  logs:        $OUT_DIR/logs/train.log"
+if [ -n "$AUTO" ]; then
+  /opt/mlinfra/bin/ckpt auto "$RUN_ID" --interval "$AUTO"
+fi
+echo "$RUN_ID"
+if [ $ATTACH = 1 ]; then
+  log "attaching (detach with Ctrl-b d; training keeps running)"
+  exec tmux attach -t "=$(session_of "$RUN_ID")"
+else
+  log "attach with: train attach $RUN_ID"
+fi

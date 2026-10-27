@@ -1,0 +1,53 @@
+#!/usr/bin/env bash
+# Runtime diagnostics: driver, CUDA, PyTorch, PyTorch3D, Isaac Gym, Vulkan, storage.
+. /opt/mlinfra/lib/common.sh
+set +e
+
+section() { printf '\n== %s\n' "$*"; }
+section "GPU / driver"
+nvidia-smi --query-gpu=name,driver_version,memory.total,compute_cap --format=csv,noheader
+section "Shared memory / disk"
+df -h /dev/shm /workspace | tail -n +2
+section "Image"
+echo "${MLINFRA_IMAGE:-unknown} (version ${MLINFRA_IMAGE_VERSION:-unknown})"
+section "Python stack"
+python - <<'PY'
+import importlib
+for m in ["numpy", "torch", "torchvision", "pytorch3d", "open3d", "hydra", "gym", "ray", "tensorboard", "wandb"]:
+    try:
+        mod = importlib.import_module(m)
+        print(f"{m:12s} {getattr(mod, '__version__', '?')}")
+    except Exception as e:
+        print(f"{m:12s} FAILED: {e}")
+import torch
+print("cuda", torch.version.cuda, "available", torch.cuda.is_available(),
+      "arch_list", torch.cuda.get_arch_list())
+if torch.cuda.is_available():
+    print("device", torch.cuda.get_device_name(0), "capability", torch.cuda.get_device_capability(0))
+    x = torch.randn(1024, 1024, device="cuda"); print("matmul ok", float((x @ x).sum()) == float((x @ x).sum()))
+    from pytorch3d.ops import sample_farthest_points
+    pts = torch.rand(2, 2048, 3, device="cuda")
+    print("pytorch3d cuda op ok", tuple(sample_farthest_points(pts, K=128)[0].shape))
+PY
+section "Isaac Gym"
+python - <<'PY'
+try:
+    import isaacgym
+    from isaacgym import gymapi, gymtorch
+    import torch
+    gym = gymapi.acquire_gym()
+    sp = gymapi.SimParams(); sp.use_gpu_pipeline = True; sp.physx.use_gpu = True
+    sim = gym.create_sim(0, -1, gymapi.SIM_PHYSX, sp)
+    print("headless PhysX GPU sim:", "ok" if sim is not None else "FAILED")
+    if sim is not None: gym.destroy_sim(sim)
+except Exception as e:
+    print("Isaac Gym FAILED:", e)
+PY
+section "Vulkan (camera sensors only)"
+vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverVersion|apiVersion' | head -n 3 || echo "vulkaninfo: no Vulkan device"
+section "GCS"
+if [ -n "${MLINFRA_GCS_PREFIX:-}" ]; then
+  gcloud storage ls "$MLINFRA_GCS_PREFIX/" >/dev/null 2>&1 && echo "$MLINFRA_GCS_PREFIX reachable" || echo "$MLINFRA_GCS_PREFIX NOT reachable"
+else
+  echo "not configured"
+fi

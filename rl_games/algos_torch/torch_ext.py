@@ -5,6 +5,7 @@ import torch.nn.functional as F
 import torch.optim as optim
 from torch.optim.optimizer import Optimizer
 import math
+import os
 import time
 
 numpy_to_torch_dtype_dict = {
@@ -69,7 +70,11 @@ def safe_filesystem_op(func, *args, **kwargs):
     raise RuntimeError(f'Could not execute {func}, give up after {num_attempts} attempts...')
 
 def safe_save(state, filename):
-    return safe_filesystem_op(torch.save, state, filename)
+    # Write to a temp file and rename, so checkpoint uploaders never see a
+    # partially written file (rename is atomic on the same filesystem).
+    tmp_filename = filename + '.tmp'
+    safe_filesystem_op(torch.save, state, tmp_filename)
+    os.replace(tmp_filename, filename)
 
 def safe_load(filename):
     return safe_filesystem_op(torch.load, filename)

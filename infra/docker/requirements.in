@@ -1,0 +1,16 @@
+# Pip layer of the remote ML environment, installed on top of environment.yml.
+# Edit this file, then run infra/docker/lock.sh to regenerate locks/.
+numpy==1.20.3          # keep pip from replacing conda's numpy
+hydra-core==1.3.2
+gym==0.23.1            # version used by IsaacGymEnvs
+open3d==0.18.0         # last release with cp38 wheels
+ray<2.11              # imported at module scope by rl_games/common/vecenv.py
+tensorboard
+tensorboardX
+wandb
+# Isaac Gym's own install_requires (installed later with --no-deps)
+scipy
+pyyaml
+pillow
+imageio
+ninja

@@ -1,0 +1,72 @@
+#!/usr/bin/env bash
+# Idempotent instance initialization. Safe to re-run on every boot/restart.
+# Never modifies /workspace/project (your code); only runtime state.
+#
+#   ws-init           full init: dirs, GCS auth, Isaac Gym install, gymtorch warm-up
+#   ws-init --boot    same, but never fails (used as the instance on-start hook)
+. /opt/mlinfra/lib/common.sh
+
+BOOT=0
+[ "${1:-}" = --boot ] && BOOT=1
+if [ $BOOT = 1 ]; then set +e; fi
+
+ISAACGYM_DIR=/opt/isaacgym
+ISAACGYM_LOCAL_ARCHIVE=$RUNTIME/isaacgym/IsaacGym_Preview_4_Package.tar.gz
+
+mkdir -p /workspace/{project,datasets,pretrained,checkpoints,outputs} \
+         "$RUNTIME"/{isaacgym,secrets,sync} "$CLOUDSDK_CONFIG"
+chmod 700 "$RUNTIME/secrets"
+
+# --- GCS credentials (service-account key pushed by `gpu init`)
+KEY=$RUNTIME/secrets/gcs-sa.json
+if [ -f "$KEY" ]; then
+  SA=$(python -c 'import json,sys; print(json.load(open(sys.argv[1]))["client_email"])' "$KEY")
+  if ! gcloud auth list --format='value(account)' 2>/dev/null | grep -qx "$SA"; then
+    gcloud auth activate-service-account --key-file="$KEY" --quiet >/dev/null 2>&1 &&
+      log "GCS: activated $SA" || log "GCS: failed to activate service account key"
+  fi
+fi
+
+# --- W&B (optional; key pushed by `gpu init` when wandb.key_file is set)
+if [ -f "$RUNTIME/secrets/wandb-key" ] && [ ! -f /root/.netrc ]; then
+  printf 'machine api.wandb.ai\n  login user\n  password %s\n' "$(cat "$RUNTIME/secrets/wandb-key")" > /root/.netrc
+  chmod 600 /root/.netrc
+fi
+
+# --- Isaac Gym Preview 4 (user-supplied archive; never baked into the image)
+isaacgym_ok() { python -c 'import isaacgym' >/dev/null 2>&1; }
+if ! isaacgym_ok; then
+  if [ ! -f "$ISAACGYM_LOCAL_ARCHIVE" ] && [ -n "${MLINFRA_ISAACGYM_URI:-}" ] && gcs_authed; then
+    log "Isaac Gym: downloading $MLINFRA_ISAACGYM_URI"
+    gcloud storage cp "$MLINFRA_ISAACGYM_URI" "$ISAACGYM_LOCAL_ARCHIVE.part" --quiet &&
+      mv "$ISAACGYM_LOCAL_ARCHIVE.part" "$ISAACGYM_LOCAL_ARCHIVE"
+  fi
+  if [ -f "$ISAACGYM_LOCAL_ARCHIVE" ]; then
+    if [ -n "${MLINFRA_ISAACGYM_SHA256:-}" ]; then
+      echo "$MLINFRA_ISAACGYM_SHA256  $ISAACGYM_LOCAL_ARCHIVE" | sha256sum -c --quiet - ||
+        die "Isaac Gym archive checksum mismatch ($ISAACGYM_LOCAL_ARCHIVE)"
+    fi
+    log "Isaac Gym: installing into $ISAACGYM_DIR"
+    rm -rf "$ISAACGYM_DIR.tmp" && mkdir -p "$ISAACGYM_DIR.tmp"
+    tar -xzf "$ISAACGYM_LOCAL_ARCHIVE" -C "$ISAACGYM_DIR.tmp" --strip-components=1
+    rm -rf "$ISAACGYM_DIR" && mv "$ISAACGYM_DIR.tmp" "$ISAACGYM_DIR"
+    python -m pip install -q --no-deps --no-build-isolation -e "$ISAACGYM_DIR/python"
+    isaacgym_ok && log "Isaac Gym: installed" || log "Isaac Gym: import still failing; run gpu-check"
+  else
+    log "Isaac Gym: not installed (no archive at $ISAACGYM_LOCAL_ARCHIVE and no GCS source). Run locally: gpu init ${MLINFRA_ALIAS:-<alias>}"
+  fi
+fi
+
+# --- Pre-build the gymtorch C++ extension so the first training start is fast
+if isaacgym_ok && [ ! -f "$RUNTIME/gymtorch.ok" ]; then
+  log "Isaac Gym: building gymtorch extension"
+  if python -c 'import isaacgym; from isaacgym import gymtorch' >"$RUNTIME/gymtorch-build.log" 2>&1; then
+    date -u +%FT%TZ > "$RUNTIME/gymtorch.ok"
+  else
+    log "Isaac Gym: gymtorch build failed, see $RUNTIME/gymtorch-build.log"
+  fi
+fi
+
+date -u +%FT%TZ > "$RUNTIME/init.done"
+log "ws-init: done"
+exit 0
