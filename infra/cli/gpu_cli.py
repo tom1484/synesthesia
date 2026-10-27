@@ -552,9 +552,14 @@ def do_sync(cfg, alias: str, direction: str, dry_run: bool, force: bool, delete:
             f"{alias} <path>`, then resolve by editing one side, or re-run with --force "
             f"to let the {'local' if direction == 'up' else 'remote'} version win "
             "(optionally limited with --only PATH).")
-    copy = p.copy + (p.conflicts if force else [])
-    copy = [x for x in copy if x in src]  # conflicting deletions are never forced
-    dele = p.delete if delete else []
+    # --force makes the destination match the source: conflicts and
+    # destination-only edits are overwritten too. Removing files that exist only
+    # at the destination additionally requires --delete.
+    overridden = (p.conflicts + p.dst_only_changes) if force else []
+    if overridden:
+        info(f"--force: overwriting {len(overridden)} file(s) changed at the destination")
+    copy = [x for x in p.copy + overridden if x in src]
+    dele = (p.delete + [x for x in overridden if x not in src]) if delete else []
     big = [x for x in copy if direction == "up" and (ROOT / x).is_file() and (ROOT / x).stat().st_size > cfg["sync"]["max_file_mb"] << 20]
     if big:
         info(f"warning: large files in sync (> {cfg['sync']['max_file_mb']} MB): {', '.join(big[:5])}. "
@@ -863,7 +868,8 @@ def main(argv=None):
         p = sp.add_parser(f"sync-{d}", help=f"sync code {'local -> instance' if d == 'up' else 'instance -> local'}")
         p.add_argument("alias")
         p.add_argument("-n", "--dry-run", action="store_true", help="show the plan only")
-        p.add_argument("--force", action="store_true", help="let the source side win conflicts")
+        p.add_argument("--force", action="store_true",
+                       help="make the destination match the source, overwriting its changes (combine with --only)")
         p.add_argument("--delete", action="store_true", help="propagate deletions (only of files unchanged at the destination)")
         p.add_argument("--only", nargs="+", metavar="PATH", help="limit to these files/directories")
     p = sp.add_parser("diff", help="show sync status, or diff one file between instance and local")
@@ -888,6 +894,7 @@ def main(argv=None):
     p.add_argument("--gcp-project")
 
     a = ap.parse_args(argv)
+    sys.stdout.reconfigure(line_buffering=True)  # keep stdout/stderr messages in order
     cfg = load_config()
     handlers = {
         "list": cmd_list, "launch": cmd_launch, "init": cmd_init, "status": cmd_status, "ssh": cmd_ssh,

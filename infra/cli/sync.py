@@ -18,8 +18,9 @@ DEFAULT_EXCLUDES = [
     # version control and tooling state
     ".git/", ".mlinfra/", ".DS_Store", "__pycache__/", "*.pyc", "*.pyo", "*.egg-info/",
     ".ipynb_checkpoints/", ".pytest_cache/", ".mypy_cache/", ".ruff_cache/", ".venv/", "venv/",
-    # training outputs, data and caches (live in /workspace/{checkpoints,outputs,datasets})
-    "runs/", "outputs/", "wandb/", "videos/", "checkpoints/", "datasets/", "pretrained/",
+    # training outputs, data and caches (live in /workspace/{checkpoints,outputs,datasets}).
+    # Anchored to the repo root: e.g. rl_games/configs/smac/runs/ is tracked source.
+    "/runs/", "/outputs/", "/wandb/", "/videos/", "/checkpoints/", "/datasets/", "/pretrained/",
     "/demonstration-*/", "*.pth", "*.pt", "*.ckpt", "*.tmp",
     # credentials and user-specific config
     ".env", ".env.*", "*.pem", "*.key", "id_rsa*", "id_ed25519*", "*credentials*.json",

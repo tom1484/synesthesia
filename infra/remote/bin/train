@@ -68,9 +68,11 @@ for a in "$@"; do
 done
 
 # --- Metadata: source revision (from the last sync), source snapshot, environment
+# Root-level output dirs are excluded anchored (nested e.g. rl_games/.../runs/ is source).
 tar -C "$PROJECT_DIR" -czf "$OUT_DIR/metadata/source.tar.gz" \
-  --exclude=.git --exclude=runs --exclude=outputs --exclude=wandb --exclude=videos \
-  --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pth' --exclude='demonstration-*' . 2>/dev/null || true
+  --anchored --exclude=./.git --exclude=./runs --exclude=./outputs --exclude=./wandb \
+  --exclude=./videos --exclude='./demonstration-*' \
+  --no-anchored --exclude=__pycache__ --exclude='*.pyc' --exclude='*.pth' . 2>/dev/null || true
 cp "$RUNTIME/sync/state.json" "$OUT_DIR/metadata/sync-state.json" 2>/dev/null || true
 nvidia-smi > "$OUT_DIR/metadata/nvidia-smi.txt" 2>&1 || true
 python - "$OUT_DIR/metadata/run.json" "$RUN_ID" "$CKPT_DIR" "$OUT_DIR" "${args[@]}" <<'PY'

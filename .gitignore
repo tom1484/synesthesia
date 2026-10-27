@@ -4,8 +4,8 @@ __pycache__
 # mlinfra (infra/): local state, user config, training outputs
 .mlinfra/
 infra/config.yaml
-runs/
-outputs/
-wandb/
-videos/
-demonstration-*/
+/runs/
+/outputs/
+/wandb/
+/videos/
+/demonstration-*/

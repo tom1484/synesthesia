@@ -71,12 +71,14 @@ class ManifestTest(unittest.TestCase):
             root = Path(d)
             for rel in ["src/a.py", "runs/x/nn/m.pth", ".git/HEAD", "pkg/__pycache__/m.pyc",
                         "demonstration-baoding/0.npy", "sub/demonstration-keep.txt", "infra/config.yaml",
-                        "model.pth", "assets/obj.urdf"]:
+                        "model.pth", "assets/obj.urdf", "rl_games/configs/smac/runs/2c.yaml"]:
                 (root / rel).parent.mkdir(parents=True, exist_ok=True)
                 (root / rel).write_text(rel)
             os.chmod(root / "src/a.py", 0o755)
             m = manifest.build(str(root), sync.DEFAULT_EXCLUDES)
-            self.assertEqual(sorted(m), ["assets/obj.urdf", "src/a.py", "sub/demonstration-keep.txt"])
+            # Root-level runs/ is output; nested runs/ directories are source.
+            self.assertEqual(sorted(m), ["assets/obj.urdf", "rl_games/configs/smac/runs/2c.yaml",
+                                         "src/a.py", "sub/demonstration-keep.txt"])
             self.assertTrue(m["src/a.py"].endswith(":x"))
             os.chmod(root / "src/a.py", 0o644)
             self.assertNotEqual(manifest.build(str(root), sync.DEFAULT_EXCLUDES)["src/a.py"], m["src/a.py"])

@@ -66,6 +66,9 @@ RUN sed -i \
       # Isaac Gym / Open3D runtime libraries (headless GPU + Vulkan camera sensors)
       libgl1 libegl1 libglib2.0-0 libgomp1 libvulkan1 vulkan-tools \
       libx11-6 libxext6 libxrender1 libsm6 libxcursor1 libxrandr2 libxinerama1 libxi6 \
+      # macOS ssh clients forward LC_ALL=en_US.UTF-8; provide it to avoid locale errors
+      locales \
+ && locale-gen en_US.UTF-8 \
  && rm -rf /var/lib/apt/lists/*
 
 # Let the NVIDIA container runtime mount graphics libraries for Vulkan/EGL
