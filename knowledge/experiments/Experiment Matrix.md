@@ -12,7 +12,7 @@ the same object and trajectory splits, and the same evaluation episodes.
 
 | ID | What | Produces | Depends on | Status |
 | --- | --- | --- | --- | --- |
-| R0 | Fix the axis contact layout; axis teacher smoke on infra | working `teacher_axis` | contact-slot decision | not started |
+| R0 | Fix the axis contact layout; axis teacher smoke on infra | working `teacher_axis` | [[decisions/0003 Pad axis contact slots to 49]] | **done** 2026-10-28: run `20261028-154826-axis-smoke` (x-axis, 512 envs, 50 epochs, exit 0, best reward 0.34 → 16.53) |
 | R1 | Privileged teacher RL (axis `<ax>`) | `pretrained/privteacher-axis-<ax>-v1` | R0 | not started |
 | D0 | Pilot recording: synchronized RGB + depth, chosen resolution, 1 view | `datasets/axis-<ax>-rgbd-pilot` | R1, `dml.sim` recorder | not started |
 | D1 | Main recording + `splits.json` | `datasets/axis-<ax>-rgbd-v1` | D0 checks, object split | not started |

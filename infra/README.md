@@ -146,19 +146,17 @@ inputs. Instances are always launched by digest (`infra/docker/IMAGE`).
   renames it, so uploaders never see a half-written checkpoint.
 - `infra/smoke/teacher_baoding_smoke.sh`: new; scaled-down `scripts/teacher_baoding.sh`
   (headless, 512 envs, 50 epochs). This is the validated smoke test.
-- `infra/smoke/teacher_axis_smoke.sh`: new; scaled-down `scripts/teacher_axis.sh`.
-  Fails like upstream does (see Known issues).
+- `infra/smoke/teacher_axis_smoke.sh`: new; scaled-down `scripts/teacher_axis.sh`
+  (headless, 512 envs, 50 epochs). Validated after the contact fix.
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: contacts go through
+  `padded_contact_forces()`, which zero-pads to the hard-coded 49 bodies per env
+  (Baoding's count). Single-object tasks (axis, cross) have 48 and crashed
+  upstream with `shape '[-1, 49, 3]' is invalid`. Rationale:
+  `knowledge/decisions/0003 Pad axis contact slots to 49.md`.
 - `.gitignore`: ignores `.mlinfra/`, `infra/config.yaml` and training outputs.
 
 ## Known issues
 
-- **Upstream `scripts/teacher_axis.sh` crashes on its first step** with
-  `shape '[-1, 49, 3]' is invalid for input of size 73728` (512 envs).
-  `allegro_arm_morb_axis.py` hard-codes 49 rigid bodies per env for the
-  contact observation. That is the Baoding count (47-link arm-hand plus 2 balls).
-  The axis task has one object, so 48. Fixing it changes the observation
-  layout (48 slots, or pad to 49), which is a research decision, so it is not
-  patched here. The Baoding teacher runs as published.
 - **SkyPilot backend is disabled** (`sky.enabled: false`). SkyPilot 0.14.1
   takes Vast's first offer by "score" with no price limit. With vastai-sdk
   1.9.1 its GPU filter is also dropped: an `RTX3090:1` request rented an

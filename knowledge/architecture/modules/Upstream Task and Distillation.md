@@ -18,9 +18,11 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   (`objSet` + `pc_category`).
 - **Critic state** (asymmetric): includes all rigid-body contacts and an object one-hot vector.
 - **Student observation** (`is_distillation=True`): the 340-d stacked vector without object state.
-- **Contact bug:** contacts are reshaped as `(-1, 49, 3)` (lines ~1038–1041; `num_states` uses 49).
-  That is correct for Baoding but not for the single-object axis task (48 bodies), which crashes. See
-  [[decisions/0002 Axis rotation as the primary task]].
+- **Contact layout:** the contact observations and `num_states` assume 49 rigid bodies per env (the
+  Baoding count). All contact reads go through `padded_contact_forces()`, which zero-pads single-object
+  tasks (48 bodies) to 49. See [[decisions/0003 Pad axis contact slots to 49]].
+- **Fingertip contacts:** `fingertip_indices` is never filled (an empty list), so `tip_contacts` is
+  always empty.
 - **Tactile noise and thresholds:** `sensorThresh`, `sensorNoise`, plus per-env random thresholds at
   reset.
 
@@ -58,3 +60,5 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 ## Patches made so far
 
 - `rl_games/algos_torch/torch_ext.py`: `safe_save` writes `<file>.tmp` and then renames it (infra).
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: `padded_contact_forces()` (`# dml:`), which replaces
+  14 `contact_tensor.reshape(-1, 49, 3)` sites ([[decisions/0003 Pad axis contact slots to 49]]).

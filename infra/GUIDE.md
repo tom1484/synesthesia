@@ -51,7 +51,7 @@ Three rules hold everything together:
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
 | Instance `dev` | RTX 3060 12 GB, US, **$0.087/hr** | **running**, idle |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed) | uploaded |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke` | uploaded |
 
 Check live state at any time:
 
@@ -250,7 +250,7 @@ It warns about each one before going ahead.
 | --- | --- | --- |
 | Baoding teacher (state-based) | **works** | `infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}` |
 | Baoding visual RL (camera sensors) | **works** (3-epoch test) | settings of `scripts/teacher_baoding_visrl.sh`, run headless |
-| X-axis teacher | **crashes upstream** | see below |
+| X-axis teacher (state-based) | **works** (after the contact fix below) | `infra/smoke/teacher_axis_smoke.sh {CKPT_DIR}` |
 
 The smoke script is upstream `scripts/teacher_baoding.sh` with four changes:
 headless, 512 envs instead of 8192, 50 epochs, and W&B off. Scale it with
@@ -266,18 +266,13 @@ train --name baoding-4k --ckpt-auto 300 -- \
 memory) has been tested; the upstream 8192 may not fit a 12 GB card. Extra
 Hydra overrides go after `{CKPT_DIR}`, for example `seed=1`.
 
-**X-axis teacher bug (upstream).** `scripts/teacher_axis.sh` crashes on its
-first step:
-
-```
-RuntimeError: shape '[-1, 49, 3]' is invalid for input of size 73728
-```
-
+**X-axis contact fix.** Upstream `scripts/teacher_axis.sh` crashed on its
+first step with `shape '[-1, 49, 3]' is invalid for input of size 73728`.
 `isaacgymenvs/tasks/allegro_arm_morb_axis.py` hard-codes 49 rigid bodies per
-environment. That's the Baoding count (47-link arm-hand plus two balls). The
-axis task has one object, so 48. The fix changes what the policy observes:
-either 48 contact values, or pad to 49 to keep the network input size. That's
-a research decision, so it's left unpatched.
+environment. That's the Baoding count (47-link arm-hand plus two balls); the
+axis task has one object, so 48. The task now reads contacts through
+`padded_contact_forces()`, which zero-pads to 49 slots. Network input sizes
+are unchanged, and Baoding is unaffected. Rationale: `knowledge/decisions/0003 Pad axis contact slots to 49.md`.
 
 **W&B** is off. To turn it on, put your API key in a file and set
 `wandb.key_file` in `infra/config.yaml`. Then run `gpu init <alias>` and pass
@@ -356,8 +351,8 @@ directly, because `gpu-dev` is a normal SSH host.
   rent a different GPU at any price; in testing it rented a $1.11/hr card for an
   RTX 3090 request. All launches go through the Vast CLI, which filters
   correctly. Details are in the README's Known issues.
-- **The x-axis and cross teachers aren't validated.** The axis one crashes as
-  described above. Cross hasn't been tried.
+- **The cross teacher isn't validated.** It hasn't been tried. It has one
+  object like the axis task, so the contact fix applies to it too.
 - **Vast hosts are run by third parties.** Treat anything on an instance as
   readable by the host. That's why the GCS key there can only access one bucket.
 

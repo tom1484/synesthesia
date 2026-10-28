@@ -95,7 +95,14 @@ Instances (all via `gpu launch`, Vast CLI backend):
       went from −50.4 (epoch 20) to −32.9 (epoch 50).
 - [x] **Upstream axis teacher fails** (`teacher_axis.sh` and the smoke
       version): `shape '[-1, 49, 3]' is invalid for input of size 73728`. This is
-      an upstream bug, see README "Known issues". Not patched.
+      an upstream bug (49 hard-coded rigid bodies; the axis task has 48). Fixed on
+      2026-10-28, see the next item.
+- [x] **Axis teacher after the contact fix** (2026-10-28, `dev`, run
+      `20261028-154826-axis-smoke`, `infra/smoke/teacher_axis_smoke.sh`: x-axis,
+      object set `C`, 512 envs, 50 epochs, `--ckpt-auto 300`). The contact tensor is
+      `[512, 144]` (48 bodies), padded to 49. Exit code 0 after about 5 min at
+      1,400–1,750 env-steps/s total. Best reward went from 0.34 to 16.53 at epoch 50,
+      with no errors or NaNs in the log. Both checkpoints (about 7.1 MB each) are in GCS.
 - [x] **Visual RL with camera sensors** (`teacher_baoding_visrl.sh` settings, 64
       envs, `legacy_obs=False`, `pc_mode=label`): ran headless on Vulkan,
       3 epochs, exit code 0, about 40 env-steps/s.
@@ -160,4 +167,4 @@ Bugs found on the GPUs and fixed:
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
-- [ ] Axis-task fix (research decision: 48 contact slots or pad to 49)
+- [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

@@ -4,22 +4,17 @@ Track unresolved questions whose answers can change the project's direction. Lin
 
 ## Active
 
-### Axis contact-slot fix: 48 slots or pad to 49?
-
-- Why it matters: it blocks all axis teacher training (R0), and it fixes the shape of the privileged
-  observation and critic state for the rest of the project.
-- Current evidence: `allegro_arm_morb_axis.py` hard-codes 49 bodies (the Baoding count); the axis task
-  has 48. The crash is recorded in `infra/docs/VALIDATION.md`. There are no released checkpoints, so
-  neither option has to stay compatible with old weights.
-- What would resolve it: a choice, then an axis teacher smoke run that trains without errors.
-- Related notes: [[decisions/0002 Axis rotation as the primary task]], [[architecture/modules/Upstream Task and Distillation]].
-
 ### Which rotation axis (x, y, z), and how many?
 
 - Why it matters: each axis needs its own privileged teacher and its own dataset.
 - Current evidence: upstream trains each axis separately (`scripts/teacher_axis.sh … task.env.axis=…`).
 - What would resolve it: a cost estimate for one teacher on the available GPUs, plus which axis gives
-  the hardest object–finger configurations.
+  the hardest object–finger configurations. The x-axis smoke run (512 envs on an RTX 3060) ran at about
+  1,500 env-steps/s; see [[experiments/Experiment Matrix]] R0.
+
+## Resolved
+
+- Axis contact-slot fix: padded to 49, see [[decisions/0003 Pad axis contact slots to 49]] (2026-10-28).
 
 ### Object split for set `C` (16 shapes)
 

@@ -21,8 +21,10 @@ that. Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment 
   - Visual RL with camera sensors runs, tested for 3 epochs.
   - The SkyPilot backend is disabled.
   - See `infra/GUIDE.md` and `infra/docs/VALIDATION.md`.
-- **Axis teacher: blocked.** Upstream crashes on the 49-vs-48 contact slots
-  ([[project/Open Questions]]).
+- **Axis teacher: works (R0 done).** Contacts are padded to 49 slots
+  ([[decisions/0003 Pad axis contact slots to 49]]). The x-axis smoke run `20261028-154826-axis-smoke`
+  (512 envs, 50 epochs on an RTX 3060) exited 0 at about 1,500 env-steps/s, with best reward
+  0.34 → 16.53. Checkpoints are in GCS.
 - **`dml/` package and `tests/`: not created yet.**
 - **Vision dependencies (DINOv2, Depth Anything): not in the image yet.**
 
@@ -35,21 +37,19 @@ that. Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment 
 
 The ones that block next steps, in order:
 
-1. The contact-slot fix.
-2. Which axis.
-3. The object split.
-4. RGB resolution.
-5. Vision dependencies on Python 3.8.
+1. Which axis.
+2. The object split.
+3. RGB resolution.
+4. Vision dependencies on Python 3.8.
 
 Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. Decide the contact-slot fix, patch `allegro_arm_morb_axis.py` (marked `# dml:`), and run an axis
-   teacher smoke run through infra `train` (R0).
-2. Choose the axis and the object split for set `C`, and record them as decisions.
-3. Create the `dml/` skeleton: `paths.py`, `cfg/`, `data/` schema and shards, `stages/` stubs, and the
+1. Choose the axis and the object split for set `C`, and record them as decisions.
+2. Create the `dml/` skeleton: `paths.py`, `cfg/`, `data/` schema and shards, `stages/` stubs, and the
    CPU tests from the plan's verification criteria.
-4. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1).
-5. Add the vision dependencies to the image (relock, rebuild) or choose the separate-environment route.
-6. Run the D0 pilot recording and check synchronization, shapes, resolution, throughput and bytes per step.
+3. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
+   run gives the baseline: about 1,500 env-steps/s at 512 envs on an RTX 3060. Upstream uses 8192 envs.
+4. Add the vision dependencies to the image (relock, rebuild) or choose the separate-environment route.
+5. Run the D0 pilot recording and check synchronization, shapes, resolution, throughput and bytes per step.
