@@ -1,3 +1,7 @@
+> Status: **implemented** (see `infra/`). Moved here from `workflow_setup.md` on 2026-10-28.
+> This is the original specification. The implementation reference is `infra/README.md`, day-to-day usage is
+> `infra/GUIDE.md`, and verified results are in `infra/docs/VALIDATION.md`. Where they differ, the code and those docs win.
+
 # Vast.ai ML Development & Training Environment — Architecture Specification
 
 ## 1. Objective

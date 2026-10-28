@@ -1,0 +1,121 @@
+---
+workflow-version: 1
+---
+
+# Project
+
+## Objective
+
+Find out whether an RGB-and-tactile policy can keep most of the spatial reasoning of a
+depth-based Robot Synesthesia policy for in-hand rotation, by distilling spatial vision
+into an RGB encoder during training. Depth is available only during training; the deployed
+policy sees RGB images plus tactile activations through a separate branch.
+
+The work has two tracks: visual distillation (V0–V2: DINOv2 features, multiple depth
+teachers, and a point-cloud teacher) and policy experiments (P0–P4: depth reference,
+separate tactile input, RGB policies, fused-feature distillation, and two views with camera
+robustness). The full proposal is `knowledge/project/Proposal.md`.
+
+The baseline is the released Robot Synesthesia codebase, vendored here. All experiments
+run in Isaac Gym simulation on rented Vast.ai GPUs. The primary task is axis rotation
+over object set `C`.
+
+## Repository Map
+
+Upstream research code. Patch it only in small, clearly marked changes:
+
+- `isaacgymenvs/`: Isaac Gym task, environment base and Hydra configs.
+  - `tasks/allegro_arm_morb_axis.py`: the Allegro-on-xArm rotation task (all tasks).
+  - `tasks/base/vec_task.py`: camera sensors, depth point clouds, robot and tactile points.
+  - `cfg/`: Hydra configs, `config.yaml` for RL and `config_distill.yaml` for distillation.
+  - `train.py`: entry for RL teacher training.
+  - `train_distillation.py`: entry for demonstration collection and BC students.
+- `distillation/`: upstream teacher→student pipeline.
+  - `rl_pytorch/rl_pytorch/distill/distill_collect.py`: collection.
+  - `distill_bc_warmup.py`: behavior cloning.
+- `rl_games/`: vendored rl_games, with PPO and network builders. One infra patch: atomic `safe_save`.
+- `scripts/`: upstream launch scripts (`teacher_*`, `collect_*`, `bc_*`).
+- `assets/urdf/`: robot and object models (object sets `ball`, `cross`, `C`).
+- `object_pc_embeddings_C_pretrain_mug.pkl`: per-object shape embeddings used by the axis task's privileged observation.
+
+Project code:
+
+- `dml/`: **planned, not yet created.** Our research package (data, sim recording and
+  evaluation, teachers, encoders, policies, losses, probes, stages, configs). The layout
+  is specified in `knowledge/plans/Experiment Code Layout.md`.
+- `tests/`: **planned.** CPU tests for `dml/`, runnable without Isaac Gym or a GPU.
+- `infra/`: Vast.ai GPU workflow, covering the `gpu` CLI, the pinned Docker image, code
+  sync, and the on-instance `train` / `ckpt` / `data` tools. The reference is
+  `infra/README.md`, usage is in `infra/GUIDE.md`, and test results are in
+  `infra/docs/VALIDATION.md`.
+
+Project docs and knowledge:
+
+- `readme.md`, `install.md`: upstream usage and installation (kept as published).
+- `.ai/PROJECT.md`: this file.
+- `knowledge/`: project knowledge (git-tracked).
+
+Never in the repository: run outputs, datasets and weights. On GPU instances they live
+under `/workspace/{checkpoints,outputs,datasets,pretrained}`, and in GCS under
+`gs://<bucket>/in-hand-rotation/{experiments,datasets,pretrained}`. The root names
+`runs/`, `outputs/`, `wandb/`, `videos/`, `checkpoints/`, `datasets/`, `pretrained/`,
+`demonstration-*/` and the files `*.pt`, `*.pth`, `*.ckpt` are excluded from code sync and
+git, so source code must not use them.
+
+## Knowledge System
+
+Project knowledge is available at `knowledge/`.
+
+- Start with `knowledge/project/Current State.md`.
+- Use `knowledge/Home.md` to navigate detailed notes.
+- Paper notes live in `knowledge/papers/`; original source material lives in `knowledge/references/papers/`.
+- Experiment designs, the experiment matrix and run results live in `knowledge/experiments/`.
+
+## Context Loading
+
+For substantial work:
+
+1. Read this file.
+2. Read `knowledge/project/Current State.md`.
+3. Determine which project area is relevant to the current task.
+4. Follow only relevant links or folders; do not recursively load the knowledge tree.
+5. Inspect source code and tests whenever implementation behavior matters.
+
+For work that runs on GPU instances, also read `infra/GUIDE.md`. For anything that writes
+outputs or datasets, also read `knowledge/plans/Experiment Code Layout.md`.
+
+## Sources of Truth
+
+When information conflicts:
+
+1. Source code is authoritative for current implementation behavior.
+2. Tests are authoritative for verified expected behavior.
+3. Active plans describe intended changes, not necessarily current behavior.
+4. Architecture notes summarize the implementation and may become stale.
+5. Research notes contain external findings and hypotheses, not implementation facts.
+6. `Current State.md` is a status and navigation document, not technical authority.
+
+Two further rules apply here:
+
+- Run results come only from `artifacts/metrics.json` of runs stored in GCS
+  (`experiments/<RUN_ID>/`). Notes cite run IDs; they do not replace them.
+- `knowledge/project/Proposal.md` is the submitted proposal. It records the original
+  intent; it is not updated, and later decisions override it.
+
+## Agent Roles
+
+- Research work maintains paper notes, syntheses, ideas, and experiment proposals.
+- Engineering work inspects the implementation, maintains plans, changes code and tests, and updates affected architecture notes.
+- Experiment work launches runs through the infra tools, records run IDs and outcomes in
+  `knowledge/experiments/`, and never treats local scratch output as a result.
+- All agents preserve links between evidence, ideas, plans, implementation, and results.
+
+## Documentation Responsibilities
+
+- Make small, obvious corrections when encountered.
+- Use structured workflows for substantial plans, architecture changes, research synthesis, and handoffs.
+- Update `knowledge/project/Current State.md` after meaningful changes to active work or next actions.
+- Record durable decisions with rationale and rejected alternatives under `knowledge/decisions/`.
+- When a run becomes part of a result, add its run ID and outcome to the matching note in `knowledge/experiments/`.
+- When `infra/` behavior changes, update `infra/README.md` and `infra/GUIDE.md`, not the
+  knowledge copies.
