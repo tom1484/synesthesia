@@ -138,6 +138,23 @@ Bugs found on the GPUs and fixed:
   instance was caught by `gpu status` and destroyed.
 - stop/destroy preflight: finished runs were reported as running, and pulled
   checkpoints as not uploaded.
+- **`ckpt push` right after a run ended skipped its last checkpoints, and still
+  reported success** (2026-10-28, run `20261028-154826-axis-smoke`). The 30 s
+  settle rule applied to finished runs too, and nothing said files had been
+  skipped. The preflight treated every file older than `last_success` (the end
+  of the push) as uploaded, so `gpu destroy` would not have warned. The
+  periodic uploader happened to upload the files a minute later. Fix:
+  - `ckpt push` on an ended run uses settle 0.
+  - Each upload records `covered_until` (push start minus settle) and how many
+    checkpoint files are newer.
+  - `ckpt status` and the log report those files.
+  - The preflight compares against `covered_until`.
+
+  Verified on `dev` with a throwaway run (deleted afterwards):
+  - Ended run with a just-written file: uploaded, nothing pending.
+  - Active run with a fresh file: skipped, `ok (1 file(s) left for the next upload)`, and the
+    preflight warned about 1 file, although `last_success` was later than the file.
+  - After the run ended: uploaded, no preflight warnings.
 - A failed `sky launch` left a stale registry entry.
 
 ## Pending

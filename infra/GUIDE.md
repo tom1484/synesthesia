@@ -169,7 +169,7 @@ train ls                              # runs on this instance: running / finishe
 train attach                          # watch live output (latest run); detach with Ctrl-b then d
 tail -f /workspace/outputs/<RUN>/logs/train.log
 train stop [RUN]                      # sends Ctrl-C to the run
-ckpt status                           # last successful upload per run
+ckpt status                           # last upload per run, and files left for the next one
 nvidia-smi
 ```
 
@@ -184,8 +184,10 @@ gpu tunnel dev 6006                   # then open http://localhost:6006 (Ctrl-C 
 
 ### 4. Get results
 
-Checkpoints are in GCS once `ckpt status` shows a recent `LAST_SUCCESS`. Use
-`ckpt push` to upload immediately.
+Checkpoints are in GCS once `ckpt status` shows `ok` with nothing left for
+the next upload. While a run is training, uploads skip files modified in the
+last 30 s, because they may still be being written; they go up with the next
+upload. Once the run has ended, `ckpt push` uploads everything immediately.
 
 ```bash
 # on any instance, including a brand-new one

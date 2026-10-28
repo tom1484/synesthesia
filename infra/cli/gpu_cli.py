@@ -694,12 +694,14 @@ for run in sorted(os.listdir('/workspace/checkpoints')) if os.path.isdir('/works
     last = None
     if os.path.exists(st):
         s = json.load(open(st))
-        # Last time the local copy matched GCS: an upload, or a `ckpt pull`.
+        # Files modified at or before this are in GCS: the cutoff of the last upload
+        # (covered_until; older status files only have last_success), or a `ckpt pull`.
+        up = 'covered_until' if s.get('covered_until') else 'last_success'
         stamps = [calendar.timegm(time.strptime(s[k], '%Y-%m-%dT%H:%M:%SZ'))
-                  for k in ('last_success', 'last_pull') if s.get(k)]
+                  for k in (up, 'last_pull') if s.get(k)]
         last = max(stamps) if stamps else None
     files = [f for f in glob.glob('/workspace/checkpoints/%s/**/*' % run, recursive=True)
-             if os.path.isfile(f) and not f.endswith('.tmp')]
+             if os.path.isfile(f) and not f.endswith(('.tmp', '.part'))]
     newer = [f for f in files if last is None or os.path.getmtime(f) > last]
     if newer:
         print('unuploaded: %s %d' % (run, len(newer)))

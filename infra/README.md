@@ -62,7 +62,7 @@ train ls | train attach [RUN] | train stop [RUN]
 ckpt push [RUN]                 # upload now (default: latest run)
 ckpt auto RUN --interval 300    # periodic upload; final upload when the run ends
 ckpt auto RUN --stop
-ckpt status                     # last success / failures per run
+ckpt status                     # last success / failures / files left for the next upload, per run
 ckpt ls [RUN] | ckpt pull RUN [--force]
 data ls | data pull NAME [--pretrained] | data push NAME | data verify NAME
 gpu-check                       # driver/CUDA/torch/pytorch3d/Isaac Gym/Vulkan/GCS diagnostics

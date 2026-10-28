@@ -27,8 +27,12 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 
 ## `ckpt` / `data`
 
-- **Uploads never delete anything in GCS.** `*.tmp`/`*.part` files, and files modified within the last
-  30 s, are skipped. This is why checkpoints must be written atomically.
+- **Uploads never delete anything in GCS.** `*.tmp`/`*.part` files are always skipped. While the run is
+  training, files modified within the last 30 s are skipped too; once it has ended, `ckpt push`
+  uploads everything. This is why checkpoints must be written atomically.
+- **A run is safely in GCS** when `ckpt status` shows `ok` with no files left for the next upload.
+  Each upload records `covered_until`, and the `gpu stop/destroy` preflight warns about checkpoint
+  files newer than that.
 - **`data push` happens only when run explicitly.** `data pull` verifies the local copy after
   downloading. Transfers are incremental and operate on whole names.
 

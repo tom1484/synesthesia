@@ -15,19 +15,22 @@
 #   /workspace/outputs/RUN/metadata/ ->  <prefix>/experiments/RUN/metadata/
 #   /workspace/outputs/RUN/artifacts/ -> <prefix>/experiments/RUN/artifacts/
 #
-# Uploads never delete cloud objects. Files named *.tmp/*.part and files
-# modified within the last --settle seconds (default 30) are skipped, so
-# checkpoints still being written are picked up on the next upload.
+# Uploads never delete cloud objects. Files named *.tmp/*.part are skipped. While
+# the run is training, files modified within the last --settle seconds (default
+# 30) are skipped too, so checkpoints still being written are picked up on the
+# next upload. Once the run has ended, `push` uploads everything. Files left
+# for the next upload are reported, and `ckpt status` shows how many there were.
 . /opt/mlinfra/lib/common.sh
 
 cmd=${1:-}; shift || true
 RUN_ARG=""
 if [ $# -gt 0 ] && [[ "$1" != --* ]]; then RUN_ARG=$1; shift; fi
 
-SETTLE=30; RETRIES=3; INTERVAL=""; STOP=0; FORCE=0
+SETTLE=30; SETTLE_SET=0; RETRIES=3; INTERVAL=""; STOP=0; FORCE=0
 while [ $# -gt 0 ]; do
   case "$1" in
-    --settle) SETTLE=$2; shift 2 ;;
+    --settle) [[ "$2" =~ ^[0-9]+$ ]] || die "--settle takes whole seconds"
+              SETTLE=$2; SETTLE_SET=1; shift 2 ;;
     --retries) RETRIES=$2; shift 2 ;;
     --interval) INTERVAL=$2; shift 2 ;;
     --stop) STOP=1; shift ;;
@@ -38,10 +41,10 @@ done
 
 status_file() { echo "$RUNTIME/status/ckpt-$1.json"; }
 
-write_status() {  # run result message
-  python - "$(status_file "$1")" "$1" "$2" "$3" <<'PY'
+write_status() {  # run result message [covered_epoch pending]
+  python - "$(status_file "$1")" "$1" "$2" "$3" "${4:-}" "${5:-}" <<'PY'
 import json, sys, datetime, os
-path, run, result, msg = sys.argv[1:]
+path, run, result, msg, covered, pending = sys.argv[1:]
 st = {}
 if os.path.exists(path):
     try: st = json.load(open(path))
@@ -50,6 +53,11 @@ now = datetime.datetime.utcnow().strftime("%Y-%m-%dT%H:%M:%SZ")
 st.update({"run": run, "last_attempt": now, "last_result": result, "last_message": msg})
 if result == "ok":
     st["last_success"] = now; st["consecutive_failures"] = 0
+    if covered:
+        # Checkpoint files last modified at or before covered_until are in GCS. The
+        # `gpu stop/destroy` preflight compares against this, not last_success.
+        st["covered_until"] = datetime.datetime.utcfromtimestamp(int(covered)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        st["pending"] = int(pending or 0)
 else:
     st["consecutive_failures"] = st.get("consecutive_failures", 0) + 1
 json.dump(st, open(path, "w"), indent=2)
@@ -75,6 +83,24 @@ print("|".join(pats))
 PY
 }
 
+# Number of checkpoint files modified after epoch COVERED (not part of that upload).
+pending_count() {  # run covered_epoch
+  python - "$CKPT_ROOT/$1" "$2" <<'PY'
+import os, sys
+root, covered = sys.argv[1], float(sys.argv[2])
+n = 0
+for d, _, files in os.walk(root):
+    for f in files:
+        if f.endswith((".tmp", ".part")):
+            continue
+        try:
+            n += os.path.getmtime(os.path.join(d, f)) > covered
+        except FileNotFoundError:
+            pass
+print(n)
+PY
+}
+
 push_once() {  # run
   local run=$1 dest ck out rc=0
   dest=$(run_gcs "$run"); ck=$CKPT_ROOT/$run; out=$OUT_ROOT/$run
@@ -91,13 +117,21 @@ push_once() {  # run
 }
 
 push_with_retries() {  # run
-  local run=$1 attempt=1 delay=10
+  local run=$1 attempt=1 delay=10 covered pending
   exec 9>"$RUNTIME/locks/ckpt-$run.lock"
   flock 9   # serialize manual and periodic uploads of the same run
   while :; do
+    # A pass uploads every file last modified at or before `covered`. Newer files
+    # were skipped by the settle rule or may have changed during the upload.
+    covered=$(( $(date +%s) - SETTLE ))
     if push_once "$run"; then
-      write_status "$run" ok "uploaded to $(run_gcs "$run")"
-      log "ckpt: $run uploaded to $(run_gcs "$run")"
+      pending=$(pending_count "$run" "$covered")
+      write_status "$run" ok "uploaded to $(run_gcs "$run")" "$covered" "$pending"
+      if [ "$pending" -gt 0 ]; then
+        log "ckpt: $run uploaded to $(run_gcs "$run"), except $pending checkpoint file(s) modified within ${SETTLE}s of the upload; the next upload picks them up"
+      else
+        log "ckpt: $run uploaded to $(run_gcs "$run")"
+      fi
       exec 9>&-
       return 0
     fi
@@ -115,7 +149,10 @@ push_with_retries() {  # run
 case "$cmd" in
   push)
     need_gcs
-    push_with_retries "$(resolve_run "${RUN_ARG:-latest}")" ;;
+    run=$(resolve_run "${RUN_ARG:-latest}")
+    # An ended run has no writer left, so nothing can be half-written: upload everything.
+    [ $SETTLE_SET = 1 ] || run_active "$run" || SETTLE=0
+    push_with_retries "$run" ;;
 
   auto)
     run=$(resolve_run "${RUN_ARG:-latest}")
@@ -153,6 +190,7 @@ path, run, auto = sys.argv[1:]
 st = json.load(open(path)) if os.path.exists(path) else {}
 res = st.get("last_result", "never uploaded")
 if st.get("consecutive_failures"): res += f" ({st['consecutive_failures']} consecutive failures)"
+elif st.get("pending"): res += f" ({st['pending']} file(s) left for the next upload)"
 print(f"{run:40s} {auto:7s} {st.get('last_success','-'):21s} {st.get('last_attempt','-'):21s} {res}")
 PY
     done ;;
