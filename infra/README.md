@@ -2,6 +2,7 @@
 
 Disposable GPU instances on Vast.ai, a pinned Docker image for Isaac Gym
 Preview 4, explicit two-way code sync, and checkpoints in Google Cloud Storage.
+Start with [`GUIDE.md`](GUIDE.md) (how to use it). This README is the reference.
 Spec: [`../workflow_setup.md`](../workflow_setup.md). Verified results:
 [`docs/VALIDATION.md`](docs/VALIDATION.md).
 

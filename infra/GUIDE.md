@@ -1,0 +1,373 @@
+# Using the GPU workflow
+
+What this setup is, what exists right now, and how to work with it day to
+day. For every command and flag, see [`README.md`](README.md). For what was
+tested and the results, see [`docs/VALIDATION.md`](docs/VALIDATION.md).
+
+## The idea in one picture
+
+```
+ Your Mac (source of truth)                Vast.ai instance (disposable)
+ ┌──────────────────────────────┐          ┌──────────────────────────────────┐
+ │ git repo  ~/Workspace/        │ sync-up  │ /workspace/project   your code    │
+ │   synesthesia                 │ ───────> │                                   │
+ │                               │ <─────── │ train ... (tmux)  ──> checkpoints │
+ │ gpu CLI   (infra/bin/gpu)     │ sync-down│ ckpt / data / gpu-check           │
+ │ config    infra/config.yaml   │          │ image: Python 3.8, PyTorch 2.3.1, │
+ │ VS Code ── Remote-SSH ────────┼────────> │ CUDA 12.1, PyTorch3D, Isaac Gym*  │
+ └──────────────────────────────┘          └───────────────┬──────────────────┘
+                                                            │ ckpt push / auto
+                                                            │ data pull
+                                            ┌───────────────▼──────────────────┐
+                                            │ GCS  gs://dml-final-512920-mlinfra│
+                                            │   in-hand-rotation/experiments/   │
+                                            │   in-hand-rotation/datasets/      │
+                                            │   shared/isaacgym/ (private)      │
+                                            └──────────────────────────────────┘
+ * Isaac Gym is not in the image. Each instance installs it from your private bucket.
+```
+
+Three rules hold everything together:
+
+1. **Your local git repo is the source of truth for code.** Instances get a
+   copy via `gpu sync-up`. Edits made on an instance come back only when you
+   run `gpu sync-down`. Nothing syncs automatically.
+2. **GCS is the source of truth for results.** Checkpoints, logs and run
+   metadata go to the bucket. An instance can be destroyed whenever its runs
+   are uploaded.
+3. **Instances are disposable.** Anything you need is in git (code) or GCS
+   (results). A new instance takes about 6 minutes from `gpu launch` to
+   ready-to-train.
+
+## What exists right now
+
+| Thing | Where | State |
+| --- | --- | --- |
+| `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
+| Config | `infra/config.yaml` (git-ignored) | filled in |
+| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-63236f48550d` | public; the digest is pinned in `infra/docker/IMAGE` |
+| GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
+| Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
+| Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
+| Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
+| Instance `dev` | RTX 3060 12 GB, US, **$0.087/hr** | **running**, idle |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed) | uploaded |
+
+Check live state at any time:
+
+```bash
+gpu status                # your instances, status, price, ssh name
+vastai show user          # Vast credit balance (look for "credit")
+```
+
+## A typical session
+
+### 1. Get a GPU
+
+```bash
+gpu list                         # cheapest offers that match infra/config.yaml
+gpu launch dev                   # rents the cheapest one (asks you to confirm the price)
+gpu launch exp2 --offer 51634232 # or a specific offer from `gpu list`
+```
+
+`gpu list` shows prices that already include the 60 GB disk. Offers come
+and go within minutes. If you get `offer ... is not available`, run
+`gpu list` again.
+
+`gpu launch` does the whole setup:
+
+- rents the instance with the pinned image
+- adds `gpu-<alias>` to your SSH config
+- copies the instance tools and the GCS key
+- installs Isaac Gym from the bucket and builds gymtorch
+- copies your code over if the instance is empty
+
+When it prints `ready`, the instance is usable.
+
+Limits from `infra/config.yaml`: at most `max_instances: 2` registered
+instances and `max_price: 0.60` $/hr per instance.
+
+### 2. Work on code
+
+**Option A: edit locally (the default).** Edit in your local repo as usual,
+then:
+
+```bash
+gpu sync-up dev -n        # preview what would be copied
+gpu sync-up dev           # copy local changes to the instance
+```
+
+**Option B: edit on the instance with VS Code.**
+
+```bash
+gpu code dev              # opens /workspace/project over Remote-SSH
+# ...edit there...
+gpu sync-down dev -n      # preview what comes back
+gpu sync-down dev         # bring the edits home, then commit them locally with git
+```
+
+You can mix both. Sync compares content (SHA-256), never timestamps, and it
+remembers what both sides had after the last sync. So it knows who changed
+what:
+
+| Situation | What `sync-up` does |
+| --- | --- |
+| changed only locally | copies it |
+| changed only on the instance | leaves it alone and tells you to `sync-down` |
+| changed on **both** sides | **conflict**: copies nothing until you decide |
+| deleted locally | reports it; deletes on the instance only with `--delete` |
+
+`sync-down` works the same way in the other direction.
+
+Resolving a conflict:
+
+```bash
+gpu diff dev path/to/file.py                 # see both versions
+gpu sync-down dev --force --only path/to/file.py   # keep the instance's version, or
+gpu sync-up   dev --force --only path/to/file.py   # keep the local version
+```
+
+Never synced, in either direction: `.git`, `/runs/`, `/outputs/`, `/wandb/`,
+`*.pth`/`*.pt`/`*.ckpt`, caches, `demonstration-*/`, and credential-like files
+(`*.pem`, `*.key`, `.env`, `infra/config.yaml`). Add your own patterns to a
+`.syncignore` file at the repo root.
+
+To commit on the instance itself, see "Remote git commits" in the README
+(`gpu git-push dev`).
+
+### 3. Train
+
+Always start training through `train` on the instance. It runs the command in
+tmux, so closing your laptop, SSH or VS Code doesn't stop it. It also records
+everything needed to reproduce the run.
+
+```bash
+gpu ssh dev
+cd /workspace/project
+train --name baoding --ckpt-auto 300 -- infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}
+```
+
+What happens:
+
+- The run gets an ID like `20261028-001342-baoding`.
+- `{CKPT_DIR}` becomes `/workspace/checkpoints/<RUN>`, where checkpoints are written.
+- Logs go to `/workspace/outputs/<RUN>/logs/train.log`.
+- `metadata/` records:
+  - the exact command
+  - the GPU and driver
+  - the image digest
+  - the git commit and dirty flag at your last sync
+  - a tarball of the source as it was
+  - the exit code when the run ends
+- `--ckpt-auto 300` uploads to GCS every 5 minutes, and once more after the
+  run ends.
+
+Watch and control it:
+
+```bash
+train ls                              # runs on this instance: running / finished
+train attach                          # watch live output (latest run); detach with Ctrl-b then d
+tail -f /workspace/outputs/<RUN>/logs/train.log
+train stop [RUN]                      # sends Ctrl-C to the run
+ckpt status                           # last successful upload per run
+nvidia-smi
+```
+
+Don't press Ctrl-C while attached unless you mean to stop training.
+
+TensorBoard, from your Mac:
+
+```bash
+gpu ssh dev 'tmux new -d -s tb "tensorboard --logdir /workspace/checkpoints --host 127.0.0.1 --port 6006"'
+gpu tunnel dev 6006                   # then open http://localhost:6006 (Ctrl-C ends the tunnel)
+```
+
+### 4. Get results
+
+Checkpoints are in GCS once `ckpt status` shows a recent `LAST_SUCCESS`. Use
+`ckpt push` to upload immediately.
+
+```bash
+# on any instance, including a brand-new one
+ckpt ls                               # runs in GCS
+ckpt ls <RUN>                         # files of one run
+ckpt pull <RUN>                       # download into /workspace/checkpoints/<RUN>
+
+# on your Mac (runs/ is git-ignored and never synced)
+gcloud storage ls gs://dml-final-512920-mlinfra/in-hand-rotation/experiments/
+gcloud storage cp -r gs://dml-final-512920-mlinfra/in-hand-rotation/experiments/<RUN> runs/
+```
+
+GCS layout for each run:
+
+```
+gs://dml-final-512920-mlinfra/in-hand-rotation/experiments/<RUN>/
+  checkpoints/   the *.pth files (rl_games: <name>/<prefix>/nn/*.pth, summaries/)
+  logs/          train.log
+  metadata/      run.json, exit.json, nvidia-smi.txt, source.tar.gz, sync-state.json
+```
+
+Uploads never delete anything in GCS.
+
+**Resume on a fresh instance** (tested: epoch 50 to 60 on a different machine):
+
+```bash
+ckpt pull <RUN>
+train --name resume --ckpt-auto 300 -- env MAX_ITERATIONS=100 \
+  infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR} \
+  checkpoint=/workspace/checkpoints/<RUN>/<...>/nn/<file>.pth
+```
+
+The epoch counter continues from the checkpoint, so `MAX_ITERATIONS` is the
+*total* number of epochs, not the number of additional epochs.
+
+### 5. Finish
+
+| Command | What it means | Cost afterwards |
+| --- | --- | --- |
+| `gpu stop dev` | pause; the disk is kept | disk only (about $0.03/hr for 60 GB) |
+| `gpu start dev` | resume a stopped instance | full price again |
+| `gpu destroy dev` | delete the instance and its disk | nothing |
+
+- **`gpu stop`:** while stopped, someone else can rent that GPU, and then
+  `gpu start` fails until it frees up. Stopping is good for short breaks.
+- **`gpu destroy`:** you type the alias to confirm. Use it when you're done;
+  everything worth keeping is in git and GCS.
+
+Before stopping or destroying, the CLI checks for:
+
+- code edited on the instance but not synced down
+- training still running
+- checkpoints not yet uploaded
+
+It warns about each one before going ahead.
+
+## Running the baseline (in-hand-rotation)
+
+| Task | Status | How |
+| --- | --- | --- |
+| Baoding teacher (state-based) | **works** | `infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}` |
+| Baoding visual RL (camera sensors) | **works** (3-epoch test) | settings of `scripts/teacher_baoding_visrl.sh`, run headless |
+| X-axis teacher | **crashes upstream** | see below |
+
+The smoke script is upstream `scripts/teacher_baoding.sh` with four changes:
+headless, 512 envs instead of 8192, 50 epochs, and W&B off. Scale it with
+environment variables:
+
+```bash
+train --name baoding-4k --ckpt-auto 300 -- \
+  env NUM_ENVS=4096 MINIBATCH=16384 MAX_ITERATIONS=2000 \
+  infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}
+```
+
+`MINIBATCH` must divide 16 × `NUM_ENVS`. Only 512 envs (about 3 GB of GPU
+memory) has been tested; the upstream 8192 may not fit a 12 GB card. Extra
+Hydra overrides go after `{CKPT_DIR}`, for example `seed=1`.
+
+**X-axis teacher bug (upstream).** `scripts/teacher_axis.sh` crashes on its
+first step:
+
+```
+RuntimeError: shape '[-1, 49, 3]' is invalid for input of size 73728
+```
+
+`isaacgymenvs/tasks/allegro_arm_morb_axis.py` hard-codes 49 rigid bodies per
+environment. That's the Baoding count (47-link arm-hand plus two balls). The
+axis task has one object, so 48. The fix changes what the policy observes:
+either 48 contact values, or pad to 49 to keep the network input size. That's
+a research decision, so it's left unpatched.
+
+**W&B** is off. To turn it on, put your API key in a file and set
+`wandb.key_file` in `infra/config.yaml`. Then run `gpu init <alias>` and pass
+`wandb_activate=True` to the training command.
+
+## Datasets and pretrained models
+
+Datasets live in GCS and are cached on each instance's local disk:
+
+```bash
+data push NAME            # /workspace/datasets/NAME -> GCS (explicit only)
+data pull NAME            # GCS -> /workspace/datasets/NAME, then verify
+data verify NAME          # exit code 0 if the local copy matches GCS
+data ls
+# add --pretrained to any of these for /workspace/pretrained/NAME instead
+```
+
+To upload from your Mac instead:
+`gcloud storage rsync -r <dir> gs://dml-final-512920-mlinfra/in-hand-rotation/datasets/NAME`.
+
+## Where things live
+
+Your Mac:
+
+```
+infra/config.yaml                        settings (git-ignored)
+infra/docker/IMAGE                       the image digest instances use (committed)
+.mlinfra/instances.json                  registry of your instances (git-ignored)
+.mlinfra/sync/<alias>.json               what both sides agreed on at the last sync
+~/.ssh/config.d/mlinfra.conf             ssh hosts gpu-<alias> (included from ~/.ssh/config)
+~/.ssh/vast_ed25519                      ssh key for Vast instances
+~/.config/mlinfra/in-hand-rotation-gcs-sa.json   GCS key copied to instances
+```
+
+Every instance:
+
+```
+/workspace/project        your code (synced)
+/workspace/checkpoints    per-run checkpoints      -> GCS experiments/<RUN>/checkpoints
+/workspace/outputs        per-run logs, metadata   -> GCS experiments/<RUN>/{logs,metadata}
+/workspace/datasets       dataset cache            <- GCS datasets/
+/workspace/pretrained     model cache              <- GCS pretrained/
+/workspace/runtime        instance state (secrets/, status/, boot.log)
+/opt/mlinfra/bin          train, ckpt, data, gpu-check, ws-init
+/opt/isaacgym             Isaac Gym, installed at init
+```
+
+`ssh gpu-dev`, `rsync … gpu-dev:…` and VS Code's host list all work
+directly, because `gpu-dev` is a normal SSH host.
+
+## Costs
+
+- An RTX 3060 12 GB costs about **$0.06–0.09/hr**, including the 60 GB disk.
+  `gpu list` shows the real total.
+- A stopped instance still costs about $0.03/hr for its disk. A destroyed
+  one costs nothing.
+- GCS: $0.026 per GB-month in the US multi-region. Checkpoints are about 7 MB each.
+- Testing so far cost about $0.15. Vast credit was $24.93 afterwards.
+
+## Troubleshooting
+
+| Symptom | What to do |
+| --- | --- |
+| `offer N is not available` | Someone else rented it. Run `gpu list` again and pick another. |
+| `gpu start` hangs or fails | The GPU was taken while stopped. Wait, or `gpu destroy` and `gpu launch` a new one. |
+| Run ended unexpectedly | Check `train ls`, `metadata/exit.json` and the end of `logs/train.log`; the traceback is there. |
+| `import isaacgym` fails, or tools seem old | `gpu init <alias>` re-pushes tools and the key and reruns Isaac Gym setup (safe to repeat). |
+| Something looks wrong with the GPU or GCS | `gpu ssh <alias> gpu-check` |
+| `gpu status` warns about an instance "not in the registry" | A Vast instance labelled `mlinfra:` that the CLI doesn't track; it is still billing. Destroy it with `vastai destroy instance <ID> -y`. |
+| "Welcome to vast.ai…" on every ssh | Vast's login banner. Harmless. |
+| Sync refuses with conflicts | Expected safety stop. Use `gpu diff`, then `--force --only <path>` in the direction you want. |
+
+## Known limitations
+
+- **The SkyPilot backend is turned off.** Its Vast support (SkyPilot 0.14.1) can
+  rent a different GPU at any price; in testing it rented a $1.11/hr card for an
+  RTX 3090 request. All launches go through the Vast CLI, which filters
+  correctly. Details are in the README's Known issues.
+- **The x-axis and cross teachers aren't validated.** The axis one crashes as
+  described above. Cross hasn't been tried.
+- **Vast hosts are run by third parties.** Treat anything on an instance as
+  readable by the host. That's why the GCS key there can only access one bucket.
+
+## Changing the environment
+
+To add a Python package or change versions:
+
+1. Edit `infra/docker/environment.yml` (conda) or `infra/docker/requirements.in` (pip).
+2. Run `infra/docker/lock.sh` to re-resolve the lockfiles.
+3. Run `gpu image build --push`, which builds, pushes and records the new digest.
+4. Commit `infra/docker/` (lockfiles and `IMAGE`). New launches use the new
+   image. Existing instances keep the old one until they're replaced.
+
+For a quick experiment, `pip install` on an instance works, but it's lost when
+the instance is destroyed. Add it to the lockfiles if you want to keep it.
