@@ -28,6 +28,8 @@ vast:
   verified: true
 
 sky:
+  # Off: SkyPilot 0.14.1 can rent a different GPU at any price on Vast (see README).
+  enabled: false
   accelerators: "RTX3060:1"          # SkyPilot catalog name (see `sky gpus list -a --infra vast`)
   disk_gb: 60
 

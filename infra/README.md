@@ -19,7 +19,7 @@ GCS  ── data pull ──> /workspace/datasets, /workspace/pretrained
 | Config | `cp infra/config.example.yaml infra/config.yaml`, then edit it (git-ignored) |
 | Vast API key | `vastai set api-key <KEY>` (in your own terminal) |
 | SSH key for Vast | `gpu setup-ssh` (creates `~/.ssh/vast_ed25519`, registers it) |
-| SkyPilot (optional backend) | `uv tool install "skypilot[vast]"`; `~/.sky/config.yaml` must contain `allowed_clouds: [vast]` |
+| SkyPilot (optional, disabled) | `uv tool install "skypilot[vast]==0.14.1" --with "vastai-sdk==0.2.5"`; `~/.sky/config.yaml` must contain `allowed_clouds: [vast]`. The 0.2.5 pin makes SkyPilot fail before renting; see Known issues. Run `sky api stop` after reinstalling. |
 | GCS (bucket + scoped key + Isaac Gym upload) | `gcloud auth login`, then `gpu gcs-setup` |
 | Image | `gpu image build --push`, then commit `infra/docker/IMAGE` |
 
@@ -33,9 +33,9 @@ bucket. Without GCS, `gpu init` copies it to the instance over SSH.
 gpu list --gpu RTX_4060,RTX_3060 --max-price 0.3   # browse offers
 gpu launch dev                     # cheapest matching offer (asks to confirm the price)
 gpu launch train1 --offer 28852199 # a specific offer from `gpu list`
-gpu launch train2 --backend sky    # via SkyPilot (sky.accelerators in config)
+gpu launch train2 --backend sky    # via SkyPilot; disabled by default, see Known issues
 gpu status
-gpu ssh dev                        # shell; `gpu ssh dev nvidia-smi` runs a command
+gpu ssh dev                        # shell; `gpu ssh dev 'cd x && ls'` runs commands, as with ssh
 gpu code dev                       # VS Code Remote-SSH on /workspace/project
 gpu tunnel dev 6006                # TensorBoard at localhost:6006
 
@@ -56,7 +56,7 @@ instances, and the other way round.
 ## On the instance
 
 ```bash
-train --name x-axis --ckpt-auto 300 -- infra/smoke/teacher_axis_smoke.sh {CKPT_DIR}
+train --name baoding --ckpt-auto 300 -- infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}
 train ls | train attach [RUN] | train stop [RUN]
 ckpt push [RUN]                 # upload now (default: latest run)
 ckpt auto RUN --interval 300    # periodic upload; final upload when the run ends
@@ -85,7 +85,7 @@ Layout on every instance:
 ```
 
 Resume on a fresh instance: `ckpt pull RUN`, then
-`train --name resume -- infra/smoke/teacher_axis_smoke.sh {CKPT_DIR} checkpoint=/workspace/checkpoints/RUN/<...>/nn/<file>.pth`.
+`train --name resume -- infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR} checkpoint=/workspace/checkpoints/RUN/<...>/nn/<file>.pth`.
 
 ## How code sync stays safe
 
@@ -143,5 +143,31 @@ inputs. Instances are always launched by digest (`infra/docker/IMAGE`).
 
 - `rl_games/algos_torch/torch_ext.py`: `safe_save` writes `<file>.tmp` and
   renames it, so uploaders never see a half-written checkpoint.
-- `infra/smoke/teacher_axis_smoke.sh`: new; the scaled-down baseline run.
+- `infra/smoke/teacher_baoding_smoke.sh`: new; scaled-down `scripts/teacher_baoding.sh`
+  (headless, 512 envs, 50 epochs). This is the validated smoke test.
+- `infra/smoke/teacher_axis_smoke.sh`: new; scaled-down `scripts/teacher_axis.sh`.
+  Fails like upstream does (see Known issues).
 - `.gitignore`: ignores `.mlinfra/`, `infra/config.yaml` and training outputs.
+
+## Known issues
+
+- **Upstream `scripts/teacher_axis.sh` crashes on its first step** with
+  `shape '[-1, 49, 3]' is invalid for input of size 73728` (512 envs).
+  `allegro_arm_morb_axis.py` hard-codes 49 rigid bodies per env for the
+  contact observation. That is the Baoding count (47-link arm-hand plus 2 balls).
+  The axis task has one object, so 48. Fixing it changes the observation
+  layout (48 slots, or pad to 49), which is a research decision, so it is not
+  patched here. The Baoding teacher runs as published.
+- **SkyPilot backend is disabled** (`sky.enabled: false`). SkyPilot 0.14.1
+  takes Vast's first offer by "score" with no price limit. With vastai-sdk
+  1.9.1 its GPU filter is also dropped: an `RTX3090:1` request rented an
+  RTX PRO 6000 at $1.11/hr, destroyed within minutes. With vastai-sdk 0.2.5
+  (what `uv` resolves by default) it fails before renting
+  (`VastAI has no attribute client`). The tool is kept on 0.2.5 so it
+  fails closed. Re-test with a newer SkyPilot before enabling.
+- **Vast disk is billed while stopped.** `gpu list` prices include
+  `vast.disk_gb` of storage (`--storage`). Storage was about $0.03/hr of the
+  $0.087/hr total on the test RTX 3060.
+- **Hydra writes nothing outside `train.log`** (`hydra.run.dir: .`,
+  `output_subdir: null`). `train` sets `PYTHONUNBUFFERED=1`; without it,
+  Python 3.8 loses a crash's traceback when Isaac Gym exits.

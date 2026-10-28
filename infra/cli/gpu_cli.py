@@ -43,7 +43,7 @@ DEFAULTS = {
              "gpus": ["RTX_4060", "RTX_4060_Ti", "RTX_3060", "RTX_3070", "RTX_4070"],
              "min_reliability": 0.98, "min_cuda": 12.1, "min_inet_down": 200,
              "verified": True},
-    "sky": {"accelerators": "RTX3060:1", "disk_gb": 60},
+    "sky": {"enabled": False, "accelerators": "RTX3060:1", "disk_gb": 60},
     "wandb": {"key_file": None},
     "sync": {"max_file_mb": 20},
     "limits": {"max_instances": 2},
@@ -229,9 +229,13 @@ def vast_instance(iid: int) -> dict | None:
     if r.returncode != 0 or not r.stdout.strip():
         return None
     try:
-        return json.loads(r.stdout)
+        d = json.loads(r.stdout)
     except json.JSONDecodeError:
         return None
+    # A destroyed instance comes back as {"instances": null}.
+    if isinstance(d, dict) and "instances" in d:
+        d = d["instances"]
+    return d or None
 
 
 def vast_ssh_endpoint(inst: dict) -> tuple[str, int]:
@@ -323,9 +327,10 @@ def remote_init(cfg, alias: str):
     inst = get_inst(alias)
     h = host(alias)
     info(f"[{alias}] refreshing remote tools in /opt/mlinfra")
-    run(["rsync", "-a", "--delete", "--chmod=Du=rwx,Dgo=rx,Fu=rwx,Fgo=rx", f"{INFRA / 'remote'}/", f"{h}:/opt/mlinfra/"])
-    rexec(alias, "mkdir -p /workspace/runtime/secrets /workspace/runtime/isaacgym /workspace/runtime/sync "
-                 "&& chmod 700 /workspace/runtime/secrets")
+    run(["rsync", "-a", "--delete", f"{INFRA / 'remote'}/", f"{h}:/opt/mlinfra/"])
+    # chmod/chown here rather than rsync flags: macOS's openrsync ignores --chmod.
+    rexec(alias, "chown -R root:root /opt/mlinfra && chmod 755 /opt/mlinfra/bin/* && mkdir -p /workspace/runtime/secrets /workspace/runtime/isaacgym "
+                 "/workspace/runtime/sync && chmod 700 /workspace/runtime/secrets")
     rexec(alias, "cat > /workspace/runtime/instance.env", input=instance_env(cfg, alias, inst))
 
     key = expand(cfg["gcs"]["key_file"])
@@ -357,8 +362,9 @@ def remote_init(cfg, alias: str):
 
 def cmd_list(cfg, a):
     gpus = a.gpu.split(",") if a.gpu else cfg["vast"]["gpus"]
-    q = offer_query(cfg, gpus, a.num_gpus, a.max_price or cfg["vast"]["max_price"], a.disk or cfg["vast"]["disk_gb"])
-    offers = vast_json("search", "offers", q, "-o", "dph_total")
+    disk = a.disk or cfg["vast"]["disk_gb"]
+    q = offer_query(cfg, gpus, a.num_gpus, a.max_price or cfg["vast"]["max_price"], disk)
+    offers = vast_json("search", "offers", q, "--storage", str(disk), "-o", "dph_total")
     print_offers(offers[: a.limit])
     info(f"\n{len(offers)} offers match: {q}\nLaunch a specific one with: gpu launch <alias> --offer <OFFER>")
 
@@ -375,6 +381,12 @@ def cmd_launch(cfg, a):
         die(f"{len(reg)} instances already registered (limits.max_instances={cfg['limits']['max_instances']})")
     image = image_ref(cfg)
     backend = a.backend
+    if backend == "sky" and not cfg["sky"]["enabled"]:
+        # SkyPilot 0.14.1 rents Vast's first offer by "score" with no price cap. With
+        # vastai-sdk 1.x the GPU filter is dropped too (an RTX3090:1 request rented an
+        # RTX PRO 6000 at $1.11/hr); with 0.2.5 it fails before renting. See README.
+        die("the SkyPilot backend is disabled: on Vast it can rent a different GPU at any price. "
+            "Set sky.enabled: true in infra/config.yaml only after re-testing a newer SkyPilot.")
     disk = a.disk or (cfg["sky"]["disk_gb"] if backend == "sky" else cfg["vast"]["disk_gb"])
 
     if backend == "vast":
@@ -383,12 +395,16 @@ def cmd_launch(cfg, a):
             die(f"vast.ssh_key {key} not found. Create it with `gpu setup-ssh`.")
         max_price = a.max_price or cfg["vast"]["max_price"]
         if a.offer:
-            offers = vast_json("search", "offers", f"id={a.offer}")
+            # `id=` matches nothing in offer search; ask_contract_id is the offer id
+            # (the vastai CLI warns that it does not know the field but passes it on).
+            found = vast_json("search", "offers", f"ask_contract_id={a.offer}", "--storage", str(disk))
+            offers = [o for o in found if o["id"] == a.offer]
             if not offers:
                 die(f"offer {a.offer} is not available")
         else:
             gpus = a.gpu.split(",") if a.gpu else cfg["vast"]["gpus"]
-            offers = vast_json("search", "offers", offer_query(cfg, gpus, a.num_gpus, max_price, disk), "-o", "dph_total")
+            offers = vast_json("search", "offers", offer_query(cfg, gpus, a.num_gpus, max_price, disk),
+                               "--storage", str(disk), "-o", "dph_total")
             if not offers:
                 die("no offers match; try `gpu list` with different --gpu/--max-price")
         offer = offers[0]
@@ -438,7 +454,13 @@ def cmd_launch(cfg, a):
         reg[alias] = {"backend": "sky", "cluster": sky_cluster(alias), "gpu": accel, "image": image,
                       "created_at": now_iso(), "project": cfg["project"]}
         save_registry(reg)
-        run(["sky", "launch", "-y", "-c", sky_cluster(alias), str(task)])
+        if run(["sky", "launch", "-y", "-c", sky_cluster(alias), str(task)], check=False).returncode:
+            if live_status(alias, reg[alias])["status"] == "gone?":
+                reg.pop(alias)
+                save_registry(reg)
+                die(f"sky launch failed and left no cluster; '{alias}' was not registered")
+            die(f"sky launch failed; cluster {sky_cluster(alias)} exists and stays registered. "
+                f"Inspect with `sky status`, remove with `gpu destroy {alias}`.")
         reg[alias]["ssh"] = sky_ssh_endpoint(alias)
         save_registry(reg)
 
@@ -497,7 +519,10 @@ def cmd_ssh(cfg, a):
     get_inst(a.alias)
     cmd = ["ssh", host(a.alias)]
     if a.command:
-        cmd = ["ssh", "-t", host(a.alias), "bash -lc " + shlex.quote(shlex.join(a.command))]
+        # Like ssh: arguments are joined with spaces and parsed by the remote shell,
+        # so `gpu ssh dev 'cd x && ls'` works.
+        cmd = ["ssh", *(["-t"] if sys.stdin.isatty() else []), host(a.alias),
+               "bash -lc " + shlex.quote(" ".join(a.command))]
     os.execvp("ssh", cmd)
 
 
@@ -661,17 +686,18 @@ def preflight(cfg, alias: str) -> list[str]:
         warns.append(f"{len(changed)} source file(s) changed on {alias} since last sync "
                      f"(e.g. {', '.join(sorted(changed)[:3])}); run `gpu sync-down {alias}`")
     r = rexec(alias, r"""
-tmux ls -F '#S' 2>/dev/null | grep '^train-' | sed 's/^train-/running: /' || true
+train ls 2>/dev/null | awk '$2 == "running" { print "running: " $1 }' || true
 python - <<'PY'
-import os, json, glob
+import os, json, glob, calendar, time
 for run in sorted(os.listdir('/workspace/checkpoints')) if os.path.isdir('/workspace/checkpoints') else []:
     st = '/workspace/runtime/status/ckpt-%s.json' % run
     last = None
     if os.path.exists(st):
         s = json.load(open(st))
-        if s.get('last_success'):
-            import calendar, time
-            last = calendar.timegm(time.strptime(s['last_success'], '%Y-%m-%dT%H:%M:%SZ'))
+        # Last time the local copy matched GCS: an upload, or a `ckpt pull`.
+        stamps = [calendar.timegm(time.strptime(s[k], '%Y-%m-%dT%H:%M:%SZ'))
+                  for k in ('last_success', 'last_pull') if s.get(k)]
+        last = max(stamps) if stamps else None
     files = [f for f in glob.glob('/workspace/checkpoints/%s/**/*' % run, recursive=True)
              if os.path.isfile(f) and not f.endswith('.tmp')]
     newer = [f for f in files if last is None or os.path.getmtime(f) > last]
@@ -706,7 +732,16 @@ def cmd_lifecycle(cfg, a, action):
             die("aborted")
     if inst["backend"] == "vast":
         verb = {"stop": "stop", "start": "start", "destroy": "destroy"}[action]
-        run(["vastai", verb, "instance", str(inst["id"])])
+        # vastai >= 1.9 prompts before destroying and aborts on a closed stdin
+        # while still exiting 0, so confirm (above) and check (below) ourselves.
+        run(["vastai", verb, "instance", str(inst["id"]), *(["-y"] if action == "destroy" else [])])
+        if action == "destroy":
+            t0 = time.time()
+            while vast_instance(inst["id"]):
+                if time.time() - t0 > 120:
+                    die(f"Vast instance {inst['id']} still exists after destroy; it stays registered. "
+                        "Check `gpu status` / the Vast console.")
+                time.sleep(5)
     else:
         verb = {"stop": "stop", "start": "start", "destroy": "down"}[action]
         run(["sky", verb, "-y", inst["cluster"]])

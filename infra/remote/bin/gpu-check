@@ -47,7 +47,14 @@ section "Vulkan (camera sensors only)"
 vulkaninfo --summary 2>/dev/null | grep -E 'deviceName|driverVersion|apiVersion' | head -n 3 || echo "vulkaninfo: no Vulkan device"
 section "GCS"
 if [ -n "${MLINFRA_GCS_PREFIX:-}" ]; then
-  gcloud storage ls "$MLINFRA_GCS_PREFIX/" >/dev/null 2>&1 && echo "$MLINFRA_GCS_PREFIX reachable" || echo "$MLINFRA_GCS_PREFIX NOT reachable"
+  # An empty prefix (nothing uploaded yet) lists as "matched no objects".
+  if out=$(gcloud storage ls "$MLINFRA_GCS_PREFIX/" 2>&1); then
+    echo "$MLINFRA_GCS_PREFIX reachable"
+  elif grep -q "matched no objects" <<<"$out"; then
+    echo "$MLINFRA_GCS_PREFIX reachable (empty)"
+  else
+    echo "$MLINFRA_GCS_PREFIX NOT reachable: $(tail -n 1 <<<"$out")"
+  fi
 else
   echo "not configured"
 fi

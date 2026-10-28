@@ -113,6 +113,10 @@ PY
   echo '#!/usr/bin/env bash'
   echo '. /opt/mlinfra/profile.sh'
   printf 'export MLINFRA_RUN_ID=%q MLINFRA_CKPT_DIR=%q MLINFRA_OUT_DIR=%q\n' "$RUN_ID" "$CKPT_DIR" "$OUT_DIR"
+  # Python 3.8 block-buffers piped stderr, and Isaac Gym exits without flushing
+  # it: a crash would leave no traceback in train.log. Unbuffered also keeps
+  # the log live.
+  echo 'export PYTHONUNBUFFERED=1'
   echo 'cd /workspace/project'
   printf '%q ' "${args[@]}"; echo '2>&1 | tee -a "$MLINFRA_OUT_DIR/logs/train.log"'
   echo 'code=${PIPESTATUS[0]}'
