@@ -358,11 +358,22 @@ directly, because `gpu-dev` is a normal SSH host.
 
 ## Changing the environment
 
+The image has two Python environments:
+
+- **The Isaac Gym one** (Python 3.8, on PATH as `python`), for everything that touches the simulator
+  and for training.
+- **A feature-extraction one** (Python 3.11 with transformers, called as `python-feat`), for frozen
+  vision models such as DINOv2 and CLIP. Run it like any other command:
+  `train --name V5-extract -- python-feat -m dml.stages.extract exp=V5`.
+
 To add a Python package or change versions:
 
-1. Edit `infra/docker/environment.yml` (conda) or `infra/docker/requirements.in` (pip).
-2. Run `infra/docker/lock.sh` to re-resolve the lockfiles.
-3. Run `gpu image build --push`, which builds, pushes and records the new digest.
+1. Edit the environment's inputs: `infra/docker/environment.yml` / `requirements.in` (Isaac Gym), or
+   `feat-environment.yml` / `feat-requirements.in` (feature extraction).
+2. Run `infra/docker/lock.sh rl` or `infra/docker/lock.sh feat` to re-resolve that environment's
+   lockfiles. Lock only the one you changed; re-locking moves its unpinned packages too.
+3. Run `gpu image build --push`, which builds, pushes and records the new digest. The push needs a
+   Docker login to ghcr.io: `gh auth token | docker login ghcr.io -u tom1484 --password-stdin`.
 4. Commit `infra/docker/` (lockfiles and `IMAGE`). New launches use the new
    image. Existing instances keep the old one until they're replaced.
 

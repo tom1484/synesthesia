@@ -1,0 +1,13 @@
+# Conda layer of the feature-extraction environment (linux-64 only), installed in
+# the image at /opt/conda/envs/feat next to the Isaac Gym environment.
+# It runs the frozen vision foundation models (DINOv2, CLIP, ...) that need a newer
+# Python and transformers than Isaac Gym's Python 3.8 allows. Nothing in it touches
+# the simulator.
+# Edit this file, then run `infra/docker/lock.sh feat` to regenerate locks-feat/.
+name: feat
+channels:
+  - conda-forge
+  - nodefaults
+dependencies:
+  - python=3.11
+  - pip

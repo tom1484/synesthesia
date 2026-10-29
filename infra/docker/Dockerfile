@@ -48,6 +48,18 @@ RUN micromamba create -y -q -p "$MLINFRA_ENV" -f /tmp/locks/conda-linux-64.lock 
  && ldconfig
 ENV PATH=$MLINFRA_ENV/bin:$PATH
 
+# --- Feature-extraction environment (Python 3.11) for frozen vision foundation
+# models that need a newer Python than Isaac Gym allows. It is not on PATH; run it
+# as `python-feat`. Its own lock directory keeps the layer above cached when it changes.
+ENV MLINFRA_FEAT_ENV=/opt/conda/envs/feat
+COPY docker/locks-feat/ /tmp/locks-feat/
+RUN micromamba create -y -q -p "$MLINFRA_FEAT_ENV" -f /tmp/locks-feat/conda-linux-64.lock \
+ && "$MLINFRA_FEAT_ENV/bin/python" -m pip install --no-cache-dir --no-deps -r /tmp/locks-feat/pip.lock.txt \
+ && "$MLINFRA_FEAT_ENV/bin/python" -m pip check \
+ && micromamba clean -afy \
+ && rm -rf /tmp/locks-feat \
+ && ln -s "$MLINFRA_FEAT_ENV/bin/python" /usr/local/bin/python-feat
+
 # --- System packages (from a dated archive snapshot, so rebuilds are identical)
 RUN sed -i \
       -e "s#http://archive.ubuntu.com/ubuntu/#http://snapshot.ubuntu.com/ubuntu/${UBUNTU_SNAPSHOT}/#g" \
@@ -103,7 +115,7 @@ RUN chmod +x /opt/mlinfra/bin/* \
 ARG IMAGE_VERSION=dev
 ENV MLINFRA_IMAGE_VERSION=${IMAGE_VERSION}
 LABEL org.opencontainers.image.title="mlinfra isaacgym env" \
-      org.opencontainers.image.description="Python 3.8, PyTorch 2.3.1/CUDA 12.1, PyTorch3D 0.7.8 for Isaac Gym Preview 4 (Isaac Gym not included)" \
+      org.opencontainers.image.description="Python 3.8, PyTorch 2.3.1/CUDA 12.1, PyTorch3D 0.7.8 for Isaac Gym Preview 4 (Isaac Gym not included); Python 3.11 feature-extraction env (python-feat)" \
       org.opencontainers.image.version=${IMAGE_VERSION}
 
 WORKDIR /workspace

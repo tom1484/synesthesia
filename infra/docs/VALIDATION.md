@@ -164,7 +164,27 @@ Bugs found on the GPUs and fixed:
   - After the run ended: uploaded, no preflight warnings.
 - A failed `sky launch` left a stale registry entry.
 
+## Feature-extraction environment (2026-10-29)
+
+- [x] `lock.sh feat` resolves `feat-environment.yml` + `feat-requirements.in` in 1.5 min, and `pip check`
+      passes. Pins: Python 3.11.18, torch 2.5.1+cu121, transformers 4.46.3, numpy 1.26.4,
+      hydra-core 1.3.2. The Isaac Gym locks are unchanged.
+- [x] The image with both environments builds locally:
+      `ghcr.io/tom1484/synesthesia-env:py38-cu121-62a04f3fc37b`, 3.5 min with the earlier layers cached.
+- [ ] **Push:** ghcr.io rejected it (`unauthorized: User cannot be authenticated with the token
+      provided`); Docker's stored ghcr credential is no longer valid. Needs
+      `gh auth token | docker login ghcr.io -u tom1484 --password-stdin`, then `gpu image build --push`.
+      Until then `infra/docker/IMAGE` pins the previous image.
+- [x] **On `dev` (previous image):** the same environment was installed from `locks-feat/` at
+      `/opt/conda/envs/feat` with a `python-feat` link. micromamba took 12 s and pip 6 min.
+      `python-feat` reports torch 2.5.1+cu121 with CUDA available and transformers 4.46.3.
+- [x] **Throughput on the RTX 3060:**
+  - DINOv2-L/14 at 224: about 40 images/s in float32 with TF32 matmuls (run `20261029-030640-V5-extract`).
+  - Recording 224 × 224 RGB from 256 envs: about 600 env-steps/s (run `20261029-025350-D2p-collect-w0`).
+- [x] **Instance shape:** this `dev` host has 72 CPUs and 188 GB RAM, so feature caches fit in page cache.
+
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
+- [ ] Push the image with the feature-extraction environment (needs the ghcr.io login above)
 - [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

@@ -135,10 +135,24 @@ were overwritten or deleted by mistake.
 
 `infra/docker/Dockerfile` (build context `infra/`) is fully pinned: Ubuntu
 22.04 by digest, apt from a dated `snapshot.ubuntu.com` snapshot, conda +
-pip from `docker/locks/`, and gcloud by version and checksum. To change
-dependencies, edit `docker/environment.yml` or `docker/requirements.in`, run
-`docker/lock.sh`, then `gpu image build --push`. Tags are a hash of all build
-inputs. Instances are always launched by digest (`infra/docker/IMAGE`).
+pip from lockfiles, and gcloud by version and checksum. Tags are a hash of all
+build inputs. Instances are always launched by digest (`infra/docker/IMAGE`).
+
+It holds two Python environments:
+
+| Environment | Path, command | Inputs | Locks |
+| --- | --- | --- | --- |
+| Isaac Gym (Python 3.8, PyTorch 2.3.1) | `/opt/conda/envs/rl`, `python` (on PATH) | `docker/environment.yml`, `docker/requirements.in` | `docker/locks/` |
+| Feature extraction (Python 3.11, PyTorch 2.5.1, transformers 4.46.3) | `/opt/conda/envs/feat`, `python-feat` | `docker/feat-environment.yml`, `docker/feat-requirements.in` | `docker/locks-feat/` |
+
+Both use CUDA 12.1. The feature environment runs frozen vision models (DINOv2,
+CLIP) that need a newer Python than Isaac Gym; it is never on PATH. The profile
+also sets `HF_HOME=/workspace/pretrained/hf`. To change dependencies, edit an
+environment's inputs, run `docker/lock.sh rl|feat` (lock only the environment
+you changed: re-locking moves its unpinned packages), then
+`gpu image build --push`. Pushing needs a Docker login to ghcr.io with a token
+that has `write:packages`, for example
+`gh auth token | docker login ghcr.io -u <user> --password-stdin`.
 
 ## Changes to research code
 

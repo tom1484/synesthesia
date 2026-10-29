@@ -782,7 +782,7 @@ def cmd_lifecycle(cfg, a, action):
 def image_inputs_hash() -> str:
     h = hashlib.sha256()
     files = [INFRA / "docker" / "Dockerfile", INFRA / "docker" / "Dockerfile.dockerignore"]
-    for d in ("docker/locks", "docker/files", "remote"):
+    for d in ("docker/locks", "docker/locks-feat", "docker/files", "remote"):
         files += sorted(p for p in (INFRA / d).rglob("*") if p.is_file() and "__pycache__" not in p.parts)
     for p in files:
         h.update(str(p.relative_to(INFRA)).encode() + b"\0" + p.read_bytes() + b"\0")

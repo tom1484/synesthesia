@@ -2,6 +2,8 @@
 # Sourced from /etc/profile.d (login shells) and ~/.bashrc (VS Code, tmux).
 export MAMBA_ROOT_PREFIX=/opt/conda
 export MLINFRA_ENV=/opt/conda/envs/rl
+export MLINFRA_FEAT_ENV=/opt/conda/envs/feat   # feature extraction (Python 3.11); run as python-feat
+export HF_HOME=/workspace/pretrained/hf        # Hugging Face model cache on the workspace disk
 export MLINFRA_HOME=/opt/mlinfra
 export WORKSPACE=/workspace
 export CLOUDSDK_CONFIG=/workspace/runtime/gcloud
