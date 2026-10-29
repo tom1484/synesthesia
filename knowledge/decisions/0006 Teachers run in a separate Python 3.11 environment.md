@@ -40,5 +40,6 @@ Python 3.8" question in [[project/Open Questions]].
 
 - **Locked and built:** `ghcr.io/tom1484/synesthesia-env:py38-cu121-62a04f3fc37b`.
 - **Not pushed:** the push needs a ghcr.io login on the Mac. Until then `infra/docker/IMAGE` still pins
-  the previous image.
+  the previous image. After the user logged in (2026-10-29), the push still failed from the agent's
+  session, which can't read the login from the macOS keychain; the user runs it from a terminal.
 - **Run on `dev` meanwhile:** the same environment was installed from `locks-feat/` at the same path.

@@ -65,7 +65,7 @@ ckpt auto RUN --stop
 ckpt status                     # last success / failures / files left for the next upload, per run
 ckpt ls [RUN] | ckpt pull RUN [--force]
 data ls | data pull NAME [--pretrained] | data push NAME | data verify NAME
-gpu-check                       # driver/CUDA/torch/pytorch3d/Isaac Gym/Vulkan/GCS diagnostics
+gpu-check                       # driver/CUDA/torch/pytorch3d/Isaac Gym/Vulkan/GCS/W&B diagnostics
 ```
 
 `train` runs the command in tmux, so closing SSH or VS Code doesn't stop it.
@@ -121,7 +121,7 @@ run `git fetch gpu-dev` locally and merge or cherry-pick `gpu-dev/main`. Run
 | Vast API key | `~/.config/vastai/vast_api_key` | Vast CLI path: no. **SkyPilot path: yes**, SkyPilot writes it to `~/.vast_api_key` on the instance |
 | GCS | service account `mlinfra-instances`, `roles/storage.objectUser` on the bucket only | yes, key file in `/workspace/runtime/secrets` (mode 600) |
 | Your gcloud login | `~/.config/gcloud` | no (SkyPilot is limited to `allowed_clouds: [vast]`) |
-| W&B (optional) | `wandb.key_file` | yes, `/root/.netrc` |
+| W&B (optional) | `wandb.key_file`, for example `~/.config/mlinfra/wandb-key` | yes, `/workspace/runtime/secrets/wandb-key` and the `api.wandb.ai` entry of `/root/.netrc` (both mode 600) |
 | GitHub | `gh` login, local only | no (the image is public, so no pull credentials) |
 
 Vast hosts are run by third parties. Anyone with root on a host can read
@@ -129,7 +129,9 @@ files in its containers. So: the GCS key can only reach one bucket. Rotate it
 with `gcloud iam service-accounts keys list/delete` and `gpu gcs-setup` (after
 removing the local key file). Prefer the Vast CLI backend when the Vast API
 key matters. GCS soft delete (default 7 days) lets you recover objects that
-were overwritten or deleted by mistake.
+were overwritten or deleted by mistake. A W&B API key is not scoped: it acts as
+your whole W&B account. If a host looks suspect, revoke the key in your W&B
+user settings, put a new one in the key file, and run `gpu init` again.
 
 ## Image
 

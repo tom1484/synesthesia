@@ -52,7 +52,8 @@ Project code:
 - `dml/`: our research package. Layout and conventions are in
   `knowledge/plans/Experiment Code Layout.md`.
   - Built so far: data formats, the simulator image recorder, teacher feature extraction,
-    and Theia-style encoder distillation.
+    Theia-style encoder distillation, and training curves (TensorBoard, plus W&B when a key
+    is installed).
   - Policies, probes, DAgger and evaluation are stubs.
   - Run stages as `python -m dml.stages.<stage> exp=<ID>`; `extract` runs with `python-feat`.
 - `tests/`: CPU tests for `dml/`, runnable without Isaac Gym or a GPU. The commands that run

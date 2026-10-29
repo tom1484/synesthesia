@@ -8,7 +8,8 @@
 #
 # The command runs in /workspace/project. These placeholders in CMD/ARGS are
 # replaced: {RUN_ID} {CKPT_DIR} {OUT_DIR}. The same values are exported as
-# MLINFRA_RUN_ID, MLINFRA_CKPT_DIR, MLINFRA_OUT_DIR.
+# MLINFRA_RUN_ID, MLINFRA_CKPT_DIR, MLINFRA_OUT_DIR. W&B keeps its local files
+# in OUT_DIR/wandb/ (WANDB_DIR); the run itself goes to wandb.ai when a key is installed.
 #
 # Example (in-hand-rotation):
 #   train --name x-axis --ckpt-auto 300 -- scripts/teacher_axis.sh 0 \
@@ -113,6 +114,7 @@ PY
   echo '#!/usr/bin/env bash'
   echo '. /opt/mlinfra/profile.sh'
   printf 'export MLINFRA_RUN_ID=%q MLINFRA_CKPT_DIR=%q MLINFRA_OUT_DIR=%q\n' "$RUN_ID" "$CKPT_DIR" "$OUT_DIR"
+  echo 'export WANDB_DIR=$MLINFRA_OUT_DIR'
   # Python 3.8 block-buffers piped stderr, and Isaac Gym exits without flushing
   # it: a crash would leave no traceback in train.log. Unbuffered also keeps
   # the log live.

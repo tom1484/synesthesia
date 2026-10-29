@@ -10,7 +10,8 @@ none on biases and norms), lr = base_lr * batch / 512, linear warmup over the fi
 
 Writes last.pth (resumable, every epoch), best.pth (lowest val loss) and encoder.pth
 (the ViT alone, for downstream stages) to the checkpoint directory, TensorBoard
-logs to tb/, and per-split losses to metrics.json.
+logs to tb/, and per-split losses to metrics.json. The same curves go to W&B when
+a key is available (dml/tracking.py).
 """
 from __future__ import annotations
 
@@ -21,7 +22,6 @@ from typing import Dict, Tuple
 
 import torch
 from torch.utils.data import DataLoader
-from torch.utils.tensorboard import SummaryWriter
 
 from dml.data.datasets import DistillDataset, load_stats
 from dml.data.shards import ShardReader, manifest_digest
@@ -29,6 +29,7 @@ from dml.encoders.student import DistillStudent
 from dml.losses.distill import distill_loss
 from dml.paths import dataset_dir
 from dml.stages._main import Run, main
+from dml.tracking import Tracker
 
 
 def param_groups(model: torch.nn.Module, weight_decay: float):
@@ -137,55 +138,52 @@ def train_encoder(run: Run) -> None:
         scheduler.load_state_dict(state["scheduler"])
         epoch, step, best = state["epoch"], state["step"], state["best"]
         run.log(f"resumed from {ckpt / 'last.pth'} at epoch {epoch}, step {step}")
-    tb = SummaryWriter(str(ckpt / "tb"))
     run.log(f"lr {lr:.2e}, {steps_per_epoch} steps/epoch, {total_steps} steps, warmup {warmup}")
 
     history = {}
-    while epoch < d.epochs:
-        model.train()
-        t0, seen = time.time(), 0
-        for batch in train_loader:
-            rgb = batch["rgb"].to(device, non_blocking=True)
-            with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
-                pred = model(rgb)
-            losses = distill_loss(pred, targets(batch, device))
-            optimizer.zero_grad(set_to_none=True)
-            losses["main"].backward()
-            optimizer.step()
-            scheduler.step()
-            step += 1
-            seen += len(rgb)
-            if step % d.log_every == 0:
-                for k, v in losses.items():
-                    tb.add_scalar(f"train/{k}", float(v), step)
-                tb.add_scalar("train/lr", scheduler.get_last_lr()[0], step)
-                run.log(f"epoch {epoch + 1} step {step}/{total_steps}: main {float(losses['main']):.4f} "
-                        f"cos {float(losses['cos']):.4f} l1 {float(losses['l1']):.4f}, "
-                        f"{seen / (time.time() - t0):.0f} img/s")
-        epoch += 1
-        history = {s: evaluate(model, loader, targets, device, amp_dtype) for s, loader in eval_loaders.items()}
-        for split, metrics in history.items():
-            for k, v in metrics.items():
-                tb.add_scalar(f"{split}/{k}", v, step)
-        run.log(f"epoch {epoch}/{d.epochs}: " + ", ".join(
-            f"{s} main {m['main']:.4f} cos {m['cos']:.4f}" for s, m in history.items()))
-        state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
-                 "scheduler": scheduler.state_dict(), "epoch": epoch, "step": step, "best": best,
-                 "arch": cfg.encoder.arch, "targets": info["targets"]}
-        if history["val"]["main"] < best:
-            best = state["best"] = history["val"]["main"]
-            save_atomic(state, ckpt / "best.pth")
-        if epoch % d.save_every_epochs == 0 or epoch == d.epochs:
-            save_atomic(state, ckpt / "last.pth")
-    tb.close()
+    with Tracker(run, ckpt / "tb") as track:
+        while epoch < d.epochs:
+            model.train()
+            t0, seen = time.time(), 0
+            for batch in train_loader:
+                rgb = batch["rgb"].to(device, non_blocking=True)
+                with torch.autocast(device.type, dtype=amp_dtype, enabled=amp_dtype is not None):
+                    pred = model(rgb)
+                losses = distill_loss(pred, targets(batch, device))
+                optimizer.zero_grad(set_to_none=True)
+                losses["main"].backward()
+                optimizer.step()
+                scheduler.step()
+                step += 1
+                seen += len(rgb)
+                if step % d.log_every == 0:
+                    rate = seen / (time.time() - t0)
+                    track.scalars({**{f"train/{k}": float(v) for k, v in losses.items()},
+                                   "train/lr": scheduler.get_last_lr()[0], "train/images_per_s": rate}, step)
+                    run.log(f"epoch {epoch + 1} step {step}/{total_steps}: main {float(losses['main']):.4f} "
+                            f"cos {float(losses['cos']):.4f} l1 {float(losses['l1']):.4f}, {rate:.0f} img/s")
+            epoch += 1
+            history = {s: evaluate(model, loader, targets, device, amp_dtype) for s, loader in eval_loaders.items()}
+            track.scalars({f"{split}/{k}": v for split, m in history.items() for k, v in m.items()}, step)
+            run.log(f"epoch {epoch}/{d.epochs}: " + ", ".join(
+                f"{s} main {m['main']:.4f} cos {m['cos']:.4f}" for s, m in history.items()))
+            state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
+                     "scheduler": scheduler.state_dict(), "epoch": epoch, "step": step, "best": best,
+                     "arch": cfg.encoder.arch, "targets": info["targets"]}
+            if history["val"]["main"] < best:
+                best = state["best"] = history["val"]["main"]
+                save_atomic(state, ckpt / "best.pth")
+            if epoch % d.save_every_epochs == 0 or epoch == d.epochs:
+                save_atomic(state, ckpt / "last.pth")
 
-    save_atomic({"arch": cfg.encoder.arch, "image_size": cfg.encoder.image_size,
-                 "patch_size": cfg.encoder.patch_size, "state_dict": model.encoder.state_dict()},
-                ckpt / "encoder.pth")
-    metrics = {"epochs": epoch, "steps": step, "best_val_main": best,
-               "encoder_parameters": n_params, "lr": lr, "batch_size": d.batch_size}
-    for split, m in history.items():
-        metrics.update({f"{split}/{k}": v for k, v in m.items()})
+        save_atomic({"arch": cfg.encoder.arch, "image_size": cfg.encoder.image_size,
+                     "patch_size": cfg.encoder.patch_size, "state_dict": model.encoder.state_dict()},
+                    ckpt / "encoder.pth")
+        metrics = {"epochs": epoch, "steps": step, "best_val_main": best,
+                   "encoder_parameters": n_params, "lr": lr, "batch_size": d.batch_size}
+        for split, m in history.items():
+            metrics.update({f"{split}/{k}": v for k, v in m.items()})
+        track.summary(metrics)
     run.write_metrics(metrics, variant=cfg.encoder.arch, split="val,test")
 
 

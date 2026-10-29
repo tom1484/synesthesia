@@ -44,7 +44,7 @@ DEFAULTS = {
              "min_reliability": 0.98, "min_cuda": 12.1, "min_inet_down": 200,
              "verified": True},
     "sky": {"enabled": False, "accelerators": "RTX3060:1", "disk_gb": 60},
-    "wandb": {"key_file": None},
+    "wandb": {"key_file": None, "entity": None, "project": None},
     "sync": {"max_file_mb": 20},
     "limits": {"max_instances": 2},
 }
@@ -320,6 +320,10 @@ def instance_env(cfg, alias: str, inst: dict) -> str:
         env["MLINFRA_ISAACGYM_URI"] = isaacgym_uri(cfg)
     if cfg["isaacgym"]["sha256"]:
         env["MLINFRA_ISAACGYM_SHA256"] = cfg["isaacgym"]["sha256"]
+    # W&B defaults for every run on the instance; wandb.init arguments override them.
+    env["WANDB_PROJECT"] = cfg["wandb"]["project"] or cfg["project"]
+    if cfg["wandb"]["entity"]:
+        env["WANDB_ENTITY"] = cfg["wandb"]["entity"]
     return "".join(f"{k}={shlex.quote(str(v))}\n" for k, v in env.items())
 
 
@@ -342,7 +346,11 @@ def remote_init(cfg, alias: str):
         info(f"[{alias}] warning: gcs.bucket is set but gcs.key_file is missing; GCS will not work on the instance")
     wkey = expand(cfg["wandb"]["key_file"])
     if wkey and wkey.exists():
+        info(f"[{alias}] installing W&B API key")
         run(["scp", "-q", str(wkey), f"{h}:/workspace/runtime/secrets/wandb-key"])
+        rexec(alias, "chmod 600 /workspace/runtime/secrets/wandb-key")
+    elif wkey:
+        info(f"[{alias}] warning: wandb.key_file ({wkey}) does not exist; W&B logging stays off on the instance")
 
     has_gym = rexec(alias, "python -c 'import isaacgym'", check=False, capture=True).returncode == 0
     has_gcs = bool(gcs_prefix(cfg) and key and key.exists())

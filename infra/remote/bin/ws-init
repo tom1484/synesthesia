@@ -27,10 +27,24 @@ if [ -f "$KEY" ]; then
   fi
 fi
 
-# --- W&B (optional; key pushed by `gpu init` when wandb.key_file is set)
-if [ -f "$RUNTIME/secrets/wandb-key" ] && [ ! -f /root/.netrc ]; then
-  printf 'machine api.wandb.ai\n  login user\n  password %s\n' "$(cat "$RUNTIME/secrets/wandb-key")" > /root/.netrc
-  chmod 600 /root/.netrc
+# --- W&B (optional; key pushed by `gpu init` when wandb.key_file is set). The
+# api.wandb.ai entry of /root/.netrc is rewritten from the key every time, so a
+# new key takes effect; other entries are kept.
+if [ -f "$RUNTIME/secrets/wandb-key" ]; then
+  python - "$RUNTIME/secrets/wandb-key" /root/.netrc <<'PY' || log "W&B: failed to install the API key in /root/.netrc"
+import netrc, os, sys
+key_file, path = sys.argv[1:]
+key = open(key_file).read().strip()
+hosts = {}
+if os.path.exists(path):
+    try: hosts = netrc.netrc(path).hosts
+    except netrc.NetrcParseError: pass
+hosts["api.wandb.ai"] = ("user", None, key)
+fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+with os.fdopen(fd, "w") as f:
+    f.write("".join(f"machine {h}\n  login {login}\n  password {pw}\n" for h, (login, _, pw) in hosts.items()))
+os.replace(path + ".tmp", path)
+PY
 fi
 
 # --- Isaac Gym Preview 4 (user-supplied archive; never baked into the image)

@@ -54,6 +54,7 @@ synesthesia/
 ├── dml/
 │   ├── __init__.py
 │   ├── paths.py                 the only place that knows /workspace/* and MLINFRA_* env vars
+│   ├── tracking.py              training curves: TensorBoard always, W&B with a key     (built)
 │   ├── data/
 │   │   ├── schema.py            field names, dtypes, shapes, units of a recording step
 │   │   ├── shards.py            sharded writer/reader + MANIFEST.json
@@ -82,7 +83,7 @@ synesthesia/
 │   ├── stages/                  one entry point per stage (table below); _main.py composes the config
 │   ├── report/                  metrics.json -> tables and figures (later)
 │   └── cfg/
-│       ├── config.yaml          defaults for every stage (collect/extract/distill settings)
+│       ├── config.yaml          defaults for every stage (collect/extract/distill, wandb)
 │       ├── task/ cameras/ splits/ driver/ teachers/ encoder/
 │       └── exp/                 one file per condition: D2p.yaml, V5.yaml so far
 └── tests/                       CPU tests (no Isaac Gym, no GPU); see "Running the tests"
@@ -129,16 +130,25 @@ them. Without them (a local debug run) it falls back to `./runs/local-<timestamp
 /workspace/outputs/<RUN_ID>/
     logs/train.log                          written by infra
     metadata/                               owned by infra; stages never write here
+    wandb/                                  W&B's local files (WANDB_DIR); not uploaded
     artifacts/                              -> gs://…/experiments/<RUN_ID>/artifacts/
         config.yaml                         fully resolved Hydra config
         inputs.json                         dataset/pretrained names + manifest hashes + upstream RUN_IDs used
         metrics.json                        final numbers; the only file the report reads
+        wandb.json                          W&B mode, entity, project, run id, URL (when W&B is on)
         eval/episodes.jsonl                 per-episode evaluation records
         figures/, videos/                   small files only
 ```
 
 `metrics.json` always carries `exp`, `variant`, `seed`, `stage` and `split`, so `dml.report` can group
 runs without a separate registry. The note for each experiment lists which run IDs count as results.
+
+**Training curves** go through `dml.tracking.Tracker`, to TensorBoard always and to W&B whenever an API
+key is installed (`wandb.mode=auto`; infra installs the key, see `infra/GUIDE.md`). The W&B run id and
+name are the `RUN_ID`, its group is `exp_id`, its job type is the stage, and its config is the resolved
+config plus the image, GPU and commit from infra's `metadata/run.json`. A resumed run continues its W&B
+run. W&B failing to start never stops a run. `metrics.json` stays the record of results; W&B is for
+watching.
 
 **Run names** follow `<EXP>-<stage>[-<variant>]-s<seed>`. The encoder and its architecture are part of
 the variant, and collection workers use `-w<k>` in place of a seed. Examples: `R1-rl-s0`, `P0-bc-s0`,
@@ -220,6 +230,9 @@ Names in GCS and on the instance cache are flat, because infra `data pull NAME` 
 - **Task position tensors are already env-local**, like camera poses. Don't subtract env origins.
 - **Isaac Gym draws the hand and arm links in random colors**, different in every env (visible in
   D2p's preview). It acts as color randomization; nothing sets it on purpose.
+- **Upstream `train.py` names its W&B project itself** (`wandb_project`, default `isaacgymenvs`), which
+  overrides infra's `WANDB_PROJECT`. Upstream runs that should log need
+  `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}`.
 
 ## Running the tests
 
@@ -227,12 +240,14 @@ Locally, in throwaway uv environments that match the two image environments:
 
 ```bash
 uv run --no-project --python 3.8 --with 'torch==2.3.1' --with 'numpy<1.25' --with 'hydra-core==1.3.2' \
-  --with pytest --with tensorboard --with pillow -- python -m pytest -q tests/
+  --with pytest --with tensorboard --with pillow --with 'wandb==0.24.2' -- python -m pytest -q tests/
 uv run --no-project --python 3.11 --with 'torch==2.5.1' --with 'numpy<2' --with 'transformers==4.46.3' \
   --with 'hydra-core==1.3.2' --with pytest --with tensorboard --with pillow -- python -m pytest -q tests/
 ```
 
-The first skips the teacher tests, which need transformers; the second runs everything.
+The first skips the teacher tests, which need transformers. The second skips the one test that runs
+real W&B offline, because wandb is only in the Isaac Gym environment. On 2026-10-29: 57 passed and 4
+skipped, then 62 passed and 1 skipped.
 
 ## Verification criteria
 

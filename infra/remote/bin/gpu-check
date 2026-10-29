@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Runtime diagnostics: driver, CUDA, PyTorch, PyTorch3D, Isaac Gym, Vulkan, storage.
+# Runtime diagnostics: driver, CUDA, PyTorch, PyTorch3D, Isaac Gym, Vulkan, storage, GCS, W&B.
 . /opt/mlinfra/lib/common.sh
 set +e
 
@@ -58,3 +58,21 @@ if [ -n "${MLINFRA_GCS_PREFIX:-}" ]; then
 else
   echo "not configured"
 fi
+section "W&B"
+python - <<'PY'
+import netrc, os
+try:
+    key = os.environ.get("WANDB_API_KEY") or (netrc.netrc().authenticators("api.wandb.ai") or [None] * 3)[2]
+except (OSError, netrc.NetrcParseError):
+    key = None
+if not key:
+    print("not configured (no API key; set wandb.key_file in infra/config.yaml, then gpu init)")
+else:
+    try:
+        import wandb
+        viewer = wandb.Api(timeout=20).viewer
+        print(f"key accepted: user {viewer.username}, default entity {viewer.entity}; "
+              f"runs go to {os.environ.get('WANDB_ENTITY') or viewer.entity}/{os.environ.get('WANDB_PROJECT', '?')}")
+    except Exception as e:
+        print(f"key REJECTED or wandb.ai unreachable: {type(e).__name__}: {e}")
+PY

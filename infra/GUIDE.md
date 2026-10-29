@@ -45,13 +45,14 @@ Three rules hold everything together:
 | --- | --- | --- |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
 | Config | `infra/config.yaml` (git-ignored) | filled in |
-| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-63236f48550d` | public; the digest is pinned in `infra/docker/IMAGE` |
+| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-63236f48550d` | public; the digest is pinned in `infra/docker/IMAGE`. A newer one (feature-extraction environment, W&B tools) is built locally and waits for `gpu image build --push` from a terminal |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
-| Instance `dev` | RTX 3060 12 GB, US, **$0.087/hr** | **running**, idle |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke` | uploaded |
+| W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | not created yet; W&B stays off until it exists |
+| Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-29 (disk kept and billed; `gpu start dev`) |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0` | uploaded |
 
 Check live state at any time:
 
@@ -182,6 +183,9 @@ gpu ssh dev 'tmux new -d -s tb "tensorboard --logdir /workspace/checkpoints --ho
 gpu tunnel dev 6006                   # then open http://localhost:6006 (Ctrl-C ends the tunnel)
 ```
 
+Or in the browser, without a tunnel: with a W&B key installed, runs also log to wandb.ai
+(see [Training curves on W&B](#training-curves-on-wb)).
+
 ### 4. Get results
 
 Checkpoints are in GCS once `ckpt status` shows `ok` with nothing left for
@@ -274,9 +278,42 @@ axis task has one object, so 48. The task now reads contacts through
 `padded_contact_forces()`, which zero-pads to 49 slots. Network input sizes
 are unchanged, and Baoding is unaffected. Rationale: `knowledge/decisions/0003 Pad axis contact slots to 49.md`.
 
-**W&B** is off. To turn it on, put your API key in a file and set
-`wandb.key_file` in `infra/config.yaml`. Then run `gpu init <alias>` and pass
-`wandb_activate=True` to the training command.
+**W&B** is off in the smoke scripts (`wandb_activate=False`). For upstream runs
+that should log, see [Training curves on W&B](#training-curves-on-wb).
+
+## Training curves on W&B
+
+Setup, once:
+
+1. Copy your API key from <https://wandb.ai/authorize> into the file that `wandb.key_file`
+   names in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). The file holds the key on one
+   line and has mode 600.
+2. Optional: set `wandb.entity` (a team; default: the key's own user) and `wandb.project`
+   (default: `in-hand-rotation`) in the same file.
+3. Run `gpu init <alias>` on instances that are already running; `gpu launch` and `gpu start`
+   do it themselves. On the instance, `gpu-check` should then print `key accepted` and where
+   runs go.
+
+What logs:
+
+- **`dml` stages** (so far `train_encoder`) log to W&B whenever a key is installed
+  (`wandb.mode=auto`). The W&B run is named after the run ID and grouped by experiment
+  (`exp_id`). Its job type is the stage, and its config holds the full stage config plus the
+  image, GPU and commit. The link is printed when the run starts and saved in
+  `artifacts/wandb.json`. A resumed run continues the same W&B run. TensorBoard event files are
+  still written to `checkpoints/<RUN>/tb/` and uploaded with the run. Per run:
+  `wandb.mode=disabled|offline|online`, `wandb.project=...`, `wandb.tags=[...]`.
+- **Upstream training** (`isaacgymenvs/train.py`, rl_games) logs when you add
+  `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}` to its command. It
+  mirrors its TensorBoard scalars to W&B. Without `wandb_project` its runs land in a project
+  called `isaacgymenvs`.
+- **W&B's local files** go to `/workspace/outputs/<RUN>/wandb/` and are not uploaded to GCS.
+  An offline run can be uploaded later with
+  `wandb sync /workspace/outputs/<RUN>/wandb/offline-run-*`.
+
+If W&B can't start (no network, key rejected), a `dml` run says so in its log and carries on
+with TensorBoard only. The key is readable by Vast hosts, like everything on an instance
+(see Credentials in the README).
 
 ## Datasets and pretrained models
 
@@ -374,6 +411,9 @@ To add a Python package or change versions:
    lockfiles. Lock only the one you changed; re-locking moves its unpinned packages too.
 3. Run `gpu image build --push`, which builds, pushes and records the new digest. The push needs a
    Docker login to ghcr.io: `gh auth token | docker login ghcr.io -u tom1484 --password-stdin`.
+   Run it from a normal terminal. Docker keeps the login in the macOS keychain, which a
+   non-interactive session (an agent's, or SSH) can't unlock, so the push fails there with
+   `keychain cannot be accessed because the current session does not allow user interaction`.
 4. Commit `infra/docker/` (lockfiles and `IMAGE`). New launches use the new
    image. Existing instances keep the old one until they're replaced.
 

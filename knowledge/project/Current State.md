@@ -7,7 +7,7 @@ Updated: 2026-10-29
 Two threads:
 
 1. **Visual pretraining, started first at the user's request.** V5 (Theia-style distillation from DINOv2 +
-   CLIP into a ViT-Tiny) runs on the pilot images D2p, as a pipeline check
+   CLIP into a ViT-Tiny) ran on the pilot images D2p, as a pipeline check
    ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]).
 2. **The proposal's main path:** reach the point where the depth-and-tactile PointNet reference (P0)
    exists. That needs R1 (privileged teacher), D0 (its demonstrations), P0 (upstream BC), and the D1
@@ -17,14 +17,17 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 
 ## Active Work
 
-- **V5 on D2p:**
-  - Images recorded and pushed; DINOv2 and CLIP caches extracted, uploading to GCS in the background.
-  - Encoder training is running: run `20261029-032748-V5-enc-vitt-s0` on `dev`, about 100 min,
-    uploading every 10 min.
-  - Runs and results: [[experiments/V5 DINOv2 and CLIP distillation]].
+- **V5 on D2p: done** (2026-10-29). Run `20261029-032748-V5-enc-vitt-s0` finished 100 epochs: val main
+  0.283, test (held-out shapes) 0.286, flat from about epoch 50. The dataset, both feature caches and
+  the run are verified in GCS. Results: [[experiments/V5 DINOv2 and CLIP distillation]].
+- **`dev` is stopped** (disk kept, storage still billed). `gpu start dev` brings it back with its caches.
+- **W&B integration: built, not yet used online.** `dml.tracking` logs `dml` training curves to W&B
+  whenever an API key is installed, and TensorBoard always. Infra installs the key and sets the W&B
+  project defaults. It waits for the user's API key ([[architecture/modules/Infra Contract]], W&B).
 - **Image push pending.** The image with the Python 3.11 feature-extraction environment is built
-  locally but not pushed: ghcr.io refused the stored Docker credential, and logging in needs the user
-  (see Next Actions). `dev` has the same environment installed by hand.
+  locally. The user has logged Docker in to ghcr.io, but the push can't read that login from the
+  agent's session (macOS keychain), so it has to run from the user's terminal. `dev` has the same
+  environment installed by hand.
 - The proposal was revised on 2026-10-28; experiment IDs were reassigned
   ([[decisions/0004 Plan follows the revised proposal]]).
 
@@ -39,7 +42,8 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     `collect`; DINOv2/CLIP teachers and `extract`; ViT-Tiny/Small with Theia translators and
     `train_encoder`.
   - Stubs: policies, probes, DAgger, evaluation, report.
-  - Tests: 53 CPU tests pass under Python 3.8 (torch 2.3.1) and 3.11 (with transformers).
+  - Built since: `dml.tracking` (TensorBoard + W&B), used by `train_encoder`.
+  - Tests: 57 pass under Python 3.8 (torch 2.3.1, wandb 0.24.2) and 62 under 3.11 (with transformers).
 - **Feature extraction:** a separate Python 3.11 environment, `python-feat`
   ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]).
 - **Upstream distillation, checked in code:** collection plus offline BC only. No DAgger, no
@@ -65,10 +69,11 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. **User:** log Docker in to ghcr.io (`gh auth token | docker login ghcr.io -u tom1484 --password-stdin`).
-   Then run `gpu image build --push` and commit `infra/docker/IMAGE`.
-2. Finish V5 on D2p: training, then a look at the val and test losses, then promote the encoder if
-   useful. Push the feature caches to GCS.
+1. **User, from a terminal:** `gpu image build --push` (tag `py38-cu121-8a9790f078a1`). Then commit
+   `infra/docker/IMAGE`.
+2. **User:** save a W&B API key to `~/.config/mlinfra/wandb-key` (one line, mode 600). Then, on the next
+   instance start, check `gpu-check` and a short `train_encoder` run online (`infra/docs/VALIDATION.md`,
+   W&B).
 3. Choose the axis and the object split for set `C`, and record them as decisions.
 4. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
    run gives the baseline: about 1,500 env-steps/s at 512 envs on an RTX 3060. Upstream uses 8192 envs.

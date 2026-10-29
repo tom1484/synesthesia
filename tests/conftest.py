@@ -14,8 +14,9 @@ OBJECTS = ["obj_a", "obj_b", "obj_c", "obj_d"]
 
 @pytest.fixture
 def workspace(tmp_path, monkeypatch) -> Path:
-    """DML_WORKSPACE and the MLINFRA_* run variables all point into tmp_path."""
+    """DML_WORKSPACE and the MLINFRA_* run variables all point into tmp_path; W&B is off."""
     monkeypatch.setenv("DML_WORKSPACE", str(tmp_path / "ws"))
+    monkeypatch.setenv("WANDB_MODE", "disabled")  # a local W&B login must not make tests log online
     monkeypatch.setenv("MLINFRA_RUN_ID", "20000101-000000-test")
     monkeypatch.setenv("MLINFRA_CKPT_DIR", str(tmp_path / "ckpt"))
     monkeypatch.setenv("MLINFRA_OUT_DIR", str(tmp_path / "out"))

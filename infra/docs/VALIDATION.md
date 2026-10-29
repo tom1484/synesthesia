@@ -175,6 +175,11 @@ Bugs found on the GPUs and fixed:
       provided`); Docker's stored ghcr credential is no longer valid. Needs
       `gh auth token | docker login ghcr.io -u tom1484 --password-stdin`, then `gpu image build --push`.
       Until then `infra/docker/IMAGE` pins the previous image.
+  - Second attempt, after the user logged in: the build was fully cached, but the push failed with
+    `error getting credentials ... keychain cannot be accessed because the current session does not
+    allow user interaction`. Docker's credential helper (`osxkeychain`) can list the ghcr.io login
+    but not read it from the agent's non-interactive session. The push has to run from a normal
+    terminal.
 - [x] **On `dev` (previous image):** the same environment was installed from `locks-feat/` at
       `/opt/conda/envs/feat` with a `python-feat` link. micromamba took 12 s and pip 6 min.
       `python-feat` reports torch 2.5.1+cu121 with CUDA available and transformers 4.46.3.
@@ -183,8 +188,38 @@ Bugs found on the GPUs and fixed:
   - Recording 224 × 224 RGB from 256 envs: about 600 env-steps/s (run `20261029-025350-D2p-collect-w0`).
 - [x] **Instance shape:** this `dev` host has 72 CPUs and 188 GB RAM, so feature caches fit in page cache.
 
+## W&B (2026-10-29)
+
+Checked on the Mac. The online path waits for an API key.
+
+- [x] wandb 0.24.2 (already in the Isaac Gym environment's lock) runs under Python 3.8 in a uv env:
+      offline runs accept our run IDs (dots, hyphens, underscores) with `resume="allow"`. An explicit
+      `mode=` argument overrides `WANDB_MODE`, so `dml.tracking` reads `WANDB_MODE` itself. Online
+      without a key raises `UsageError: No API key configured`.
+- [x] `tests/test_tracking.py`, 9 tests: mode resolution from `WANDB_API_KEY`, netrc and `WANDB_MODE`;
+      the run's id, name, group, job type, config and infra metadata; steps a resumed run already
+      has are skipped; a crash finishes the run with exit code 1; a failed start or finish keeps the
+      run going; one real offline run. Full suite: 57 passed, 4 skipped under 3.8 with wandb; 62
+      passed, 1 skipped under 3.11 without it.
+- [x] `train_encoder` end to end on synthetic data with real wandb offline (CPU, 2 epochs): the W&B run
+      is named after the run ID, the project defaults to `in-hand-rotation`, history and summary are
+      recorded, and TensorBoard and `metrics.json` are unchanged. Offline runs ignore `resume`
+      (wandb warns).
+- [x] `ws-init`'s netrc update, run on a copy: keeps other machines, replaces the old key, mode 600.
+- [x] `gpu-check`'s W&B section: with no key, `not configured`; with a made-up key,
+      `key REJECTED ... AuthenticationError: API key verification failed`.
+- [x] `instance.env` gets `WANDB_PROJECT` (`wandb.project`, else `project`), plus `WANDB_ENTITY`
+      when `wandb.entity` is set.
+- [ ] **Online, on an instance**, once the key exists:
+  - `gpu init` installs the key, and `gpu-check` prints `key accepted`.
+  - A short `train_encoder` run appears on wandb.ai under its run ID.
+  - Rerunning it in the same checkpoint directory continues the same W&B run.
+- [ ] Upstream `train.py` with `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}`.
+
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
-- [ ] Push the image with the feature-extraction environment (needs the ghcr.io login above)
+- [ ] Push the image with the feature-extraction environment and the W&B tools (needs the ghcr.io
+      login above, from a normal terminal)
+- [ ] W&B online check (needs an API key in `~/.config/mlinfra/wandb-key`)
 - [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

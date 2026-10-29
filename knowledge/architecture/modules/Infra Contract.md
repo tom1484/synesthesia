@@ -21,7 +21,7 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 - `RUN_ID = <UTC YYYYmmdd-HHMMSS>-NAME`.
 - The placeholders `{RUN_ID}`, `{CKPT_DIR}` and `{OUT_DIR}` in the command are substituted. The same
   values are exported as `MLINFRA_RUN_ID`, `MLINFRA_CKPT_DIR` and `MLINFRA_OUT_DIR`.
-- Commands run in tmux with `PYTHONUNBUFFERED=1`.
+- Commands run in tmux with `PYTHONUNBUFFERED=1` and `WANDB_DIR=$MLINFRA_OUT_DIR`.
 - `metadata/` records the command, GPU, image digest, git commit and dirty flag at the last sync, a
   source tarball, and the exit code.
 
@@ -35,6 +35,19 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
   files newer than that.
 - **`data push` happens only when run explicitly.** `data pull` verifies the local copy after
   downloading. Transfers are incremental and operate on whole names.
+
+## W&B
+
+- **Key:** `wandb.key_file` in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). `gpu init` copies it
+  to the instance, and `ws-init` writes it into the `api.wandb.ai` entry of `/root/.netrc`. No key, no
+  W&B: `dml` runs then log to TensorBoard only.
+- **Defaults:** `WANDB_PROJECT` (infra `wandb.project`, else `in-hand-rotation`) and, when set,
+  `WANDB_ENTITY` are exported on every instance. `dml`'s `wandb.project` and `wandb.entity` default to
+  them.
+- **Local files:** `/workspace/outputs/<RUN_ID>/wandb/`, not uploaded to GCS.
+- **Check:** `gpu-check` reports whether the key is installed and accepted.
+- **Status (2026-10-29):** set up and tested offline on the Mac; no key exists yet, so nothing has
+  logged online.
 
 ## Sync exclusions (both directions)
 
@@ -51,7 +64,9 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
   PyTorch 2.5.1 / CUDA 12.1, transformers 4.46.3 and hydra-core 1.3.2. It is used only by `extract`
   ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]). Hugging Face weights cache
   under `HF_HOME=/workspace/pretrained/hf`. These are in the image built 2026-10-29, which is not pushed
-  yet; on `dev` the same environment was installed from `infra/docker/locks-feat/`.
+  yet: pushing needs the macOS keychain, so it has to run from the user's terminal. On `dev` the same
+  environment was installed from `infra/docker/locks-feat/`. The new instance tools (W&B) need no
+  image: `gpu init` copies `infra/remote/` to every instance.
 - **Isaac Gym** is installed per instance from GCS.
 - **Changing dependencies:** edit `infra/docker/{environment.yml,requirements.in}`, run `lock.sh`,
   then `gpu image build --push`, and commit `infra/docker/`.
