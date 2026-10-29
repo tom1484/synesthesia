@@ -1,0 +1,7 @@
+# Theia's DINOv2 and CLIP teachers (its configs/training/target_models/{dinov2,clip}.yaml).
+dinov2-l14:
+  kind: dinov2
+  model_id: facebook/dinov2-large
+clip-l14:
+  kind: clip
+  model_id: openai/clip-vit-large-patch14

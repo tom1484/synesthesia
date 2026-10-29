@@ -1,0 +1,11 @@
+# Upstream task settings, as Hydra overrides of isaacgymenvs/cfg/config.yaml. They match
+# the privileged teacher's training (infra/smoke/teacher_axis_smoke.sh), so it runs unchanged.
+name: axis-x
+axis: x
+upstream:
+  - task=AllegroArmMOAR
+  - task.env.objSet=C
+  - task.env.axis=x
+  - task.env.observationType=full_stack_pointcloud
+  - task.env.legacy_obs=True
+  - task.env.ablation_mode=no-pc

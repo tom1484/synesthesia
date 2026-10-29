@@ -1,0 +1,5 @@
+# The R0 smoke teacher (x-axis, 50 PPO epochs on 512 envs): barely trained, but the only
+# policy so far. Promoted from run 20261028-154826-axis-smoke.
+name: privteacher-axis-x-smoke
+checkpoint: model.pth
+stochastic: true

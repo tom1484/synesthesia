@@ -1,0 +1,3 @@
+arch: vit_tiny   # DeiT-Tiny size: 192-d, 12 blocks, 3 heads
+image_size: 224
+patch_size: 16

@@ -1,0 +1,45 @@
+# Defaults for every stage. Experiments (exp/<ID>.yaml) override them, and any key can
+# be overridden on the command line:  python -m dml.stages.<stage> exp=V5 key=value
+defaults:
+  - task: axis_x
+  - cameras: pretrain_random
+  - splits: c_pilot
+  - driver: privteacher_smoke
+  - teachers: dinov2_clip_l14
+  - encoder: vit_tiny
+  - _self_
+  - exp: null
+
+exp_id: dev
+seed: 0
+device: cuda:0
+
+collect:
+  kind: images
+  dataset: axis-x-img-dev
+  num_envs: 256
+  frames: 100        # recording rounds; images = frames * num_envs
+  every: 8           # simulation steps between rounds
+  warmup: 40         # steps before the first round
+  shard_size: 1024
+
+extract:
+  dataset: ${collect.dataset}
+  batch_size: 64
+  dtype: float32     # teacher compute (TF32 matmuls allowed); tokens are stored as float16
+
+distill:
+  dataset: ${collect.dataset}
+  translator_hidden_size_factor: 1.0
+  epochs: 100
+  batch_size: 128
+  base_lr: 2.0e-3
+  base_batch_size: 512   # Theia: lr = base_lr * batch / (64 per GPU x 8 GPUs)
+  weight_decay: 0.01
+  betas: [0.9, 0.999]
+  warmup_ratio: 0.1
+  warmup_start_factor: 0.01
+  amp: bf16              # bf16 | fp16 | none
+  num_workers: 6
+  log_every: 50
+  save_every_epochs: 1

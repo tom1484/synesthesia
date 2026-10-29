@@ -1,0 +1,9 @@
+# @package _global_
+# V5: Theia-style distillation from DINOv2 + CLIP into a from-scratch ViT-Tiny.
+# Not in the proposal; the first pretraining recipe (knowledge/decisions/0005).
+defaults:
+  - override /teachers: dinov2_clip_l14
+  - override /encoder: vit_tiny
+exp_id: V5
+collect:
+  dataset: axis-x-img-pilot

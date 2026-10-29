@@ -1,0 +1,10 @@
+# PROVISIONAL split for pilots only. The real object split is an open question
+# (knowledge/project/Open Questions.md). One held-out shape per family of set C.
+name: c-pilot
+heldout:
+  - set_obj5_block
+  - set_obj10_thin_block_corner
+  - set_obj12_cylinder_corner
+  - set_obj14_irregular_block_cross
+val_fraction: 0.05
+seed: 0

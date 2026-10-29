@@ -1,0 +1,9 @@
+# One camera per environment, moved to a random viewpoint before every frame (D2).
+width: 224
+height: 224
+fov: 55.0                   # horizontal, degrees
+target: [0.61, 0.0, 0.22]   # look-at point in the env frame: between the palm center and the object's start
+target_jitter: 0.03
+radius: [0.30, 0.50]
+azimuth: [-90.0, 90.0]      # degrees about +z; 0 = +x, beyond the hand, looking back at the arm base
+elevation: [15.0, 70.0]

@@ -1,0 +1,3 @@
+arch: vit_small  # DeiT-Small size: 384-d, 12 blocks, 6 heads
+image_size: 224
+patch_size: 16

@@ -1,0 +1,48 @@
+"""Field names, dtypes, shapes and units of each dataset kind.
+
+A shape entry of -1 means the size is fixed per dataset but not by the schema
+(for example the camera resolution); the writer records the actual shape in
+MANIFEST.json. Positions are in the environment's local frame, in metres.
+"""
+from __future__ import annotations
+
+from typing import Dict, NamedTuple, Tuple
+
+SCHEMA_VERSION = 1
+
+
+class Field(NamedTuple):
+    dtype: str
+    shape: Tuple[int, ...]  # per sample
+    doc: str
+
+
+# Pretraining images (D2): one sample per rendered frame. A trajectory is (env_id, episode).
+IMAGES: Dict[str, Field] = {
+    "rgb": Field("uint8", (-1, -1, 3), "camera image, RGB"),
+    "env_id": Field("int32", (), "environment index within the recording run"),
+    "episode": Field("int32", (), "per-environment episode counter"),
+    "step": Field("int32", (), "simulation step within the episode"),
+    "frame": Field("int32", (), "recording round; all environments render once per round"),
+    "object_id": Field("int16", (), "index into MANIFEST meta.objects"),
+    "object_pos": Field("float32", (3,), "object position"),
+    "object_quat": Field("float32", (4,), "object orientation, quaternion xyzw"),
+    "fingertip_pos": Field("float32", (-1, 3), "fingertip positions"),
+    "dof_pos": Field("float32", (-1,), "arm and hand joint positions, rad"),
+    "tactile": Field("uint8", (-1,), "binary tactile activations the policy would see"),
+    "cam_pos": Field("float32", (3,), "camera position"),
+    "cam_target": Field("float32", (3,), "camera look-at point (up is +z)"),
+    "cam_fov": Field("float32", (), "horizontal field of view, degrees"),
+}
+
+# Teacher feature cache: one sample per sample of the source recording, in the same order.
+FEATURES: Dict[str, Field] = {
+    "tokens": Field("float16", (-1, -1, -1), "spatial patch tokens, (H, W, C)"),
+    "cls": Field("float16", (-1,), "class token"),
+}
+
+SCHEMAS: Dict[str, Dict[str, Field]] = {"images": IMAGES, "features": FEATURES}
+
+
+def shape_matches(shape: Tuple[int, ...], spec: Tuple[int, ...]) -> bool:
+    return len(shape) == len(spec) and all(s == d or d == -1 for s, d in zip(shape, spec))
