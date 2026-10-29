@@ -1,43 +1,78 @@
 # Experiment Matrix
 
-Maps each experiment in [[project/Proposal]] (§3–4) to its planned config, inputs and status. The
-proposal holds the designs; this note doesn't repeat them. When an experiment starts, create
+Gives every experiment in [[project/Proposal]] an ID and maps it to its planned config, inputs and
+status. The proposal holds the designs; this note doesn't repeat them. When an experiment starts, create
 `experiments/<ID> <short name>.md` with the design details, canonical run IDs and results, and link it
 here. Code conventions: [[plans/Experiment Code Layout]].
 
-All conditions use the axis task over object set `C` ([[decisions/0002 Axis rotation as the primary task]]),
-the same object and trajectory splits, and the same evaluation episodes.
+IDs follow the rows of the proposal's tables: §3.1 gives V0–V4 and §3.2 gives P0–P4. They were assigned
+on 2026-10-28, when the proposal was revised. Notes and commits from before then use the same letters
+for different experiments; [[decisions/0004 Plan follows the revised proposal]] maps old to new.
 
-## Prerequisites
+All conditions use the axis task over object set `C` ([[decisions/0002 Axis rotation as the primary task]]),
+one object split with held-out object identities, and the same evaluation episodes.
+
+## Prerequisites and data
 
 | ID | What | Produces | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | R0 | Fix the axis contact layout; axis teacher smoke on infra | working `teacher_axis` | [[decisions/0003 Pad axis contact slots to 49]] | **done** 2026-10-28: run `20261028-154826-axis-smoke` (x-axis, 512 envs, 50 epochs, exit 0, best reward 0.34 → 16.53) |
-| R1 | Privileged teacher RL (axis `<ax>`) | `pretrained/privteacher-axis-<ax>-v1` | R0 | not started |
-| D0 | Pilot recording: synchronized RGB + depth, chosen resolution, 1 view | `datasets/axis-<ax>-rgbd-pilot` | R1, `dml.sim` recorder | not started |
-| D1 | Main recording + `splits.json` | `datasets/axis-<ax>-rgbd-v1` | D0 checks, object split | not started |
+| R1 | Privileged teacher RL (axis `<ax>`) | `pretrained/privteacher-axis-<ax>-v1` | R0, axis choice | not started |
+| D0 | P0's demonstrations: R1 rollouts on the training objects with `multi-modality-plus` point clouds (upstream `collect`) | `datasets/axis-<ax>-demo-v1` | R1, object split and object-selection patch | not started |
+| D1 | Recorder pilot: 224 × 224 RGB from the fixed view, synchronized with the point cloud, tactile, robot state and actions; measures throughput and bytes per step | `datasets/axis-<ax>-pilot` | `dml.sim` recorder, camera patch; R1 drives until P0 exists | not started |
+| D2 | Pretraining images: RGB across training objects, hand configurations, contacts and camera viewpoints, plus held-out objects for probes only | `datasets/axis-<ax>-img-v1` and its teacher feature caches | D1 checks, object split | not started |
+| D3 | Paired policy data, with P0 driving: RGB (view A, plus view B for P3b), point cloud, tactile, robot observations, P0's actions and PointNet features | `datasets/axis-<ax>-paired-v1` | P0, D1 checks | not started |
 
-## Visual distillation
+## Visual pretraining (proposal §3.1, §4.1)
 
-| ID | Question | Config | Inputs | Primary outputs | Status |
+Every recipe trains the same ViT-Tiny/16 at 224 × 224 (DeiT-Tiny size), keeps its spatial patch tokens,
+and uses one training-only translator per teacher. Probes (object position, relative hand–object
+geometry) run on held-out objects. The policy results, not probe or feature-matching scores, decide
+whether a teacher helps.
+
+| ID | Recipe | Inputs | Outputs | Status |
+| --- | --- | --- | --- | --- |
+| V0 | From scratch (no pretraining) | — | none: the policy trains a randomly initialized encoder | not started |
+| V1 | Reconstruction (VAE-style encoder) | D2 | `pretrained/enc-V1-vitt-v1`, probes | not started |
+| V2 | DINOv2 feature distillation | D2, DINOv2 cache | `pretrained/enc-V2-vitt-v1`, probes | not started |
+| V3 | DINOv2 + SAM | D2, DINOv2 and SAM caches | `pretrained/enc-V3-vitt-v1`, probes | not started; after the first policy comparison |
+| V4 | DINOv2 + SAM + Depth Anything | D2, all three caches | `pretrained/enc-V4-vitt-v1`, probes | not started; after V3 |
+
+Configs: `dml/cfg/exp/V<k>.yaml`.
+
+## Policies (proposal §3.2, §4.2)
+
+P1 and P2 hold the observations, training data (D3), fusion module, action head and evaluation episodes
+fixed, and change only the encoder or the distillation target. P3 and P4 change one more factor on the
+strongest configuration.
+
+| ID | What | Varies | Inputs | Outputs | Status |
 | --- | --- | --- | --- | --- | --- |
-| V0 | What does frozen DINOv2 already give? | `dml/cfg/exp/V0.yaml` | D1, DINOv2 | probe metrics | not started |
-| V1 | Do DINOv2 + Depth Anything + measured-depth targets help? | `V1.yaml` (+ teacher ablations) | D1, feature caches | `pretrained/enc-V1-v1`, probes | not started |
-| V2 | Does a point-cloud teacher add to V1? (pooled first, local if needed) | `V2.yaml` | D1, `pretrained/pcteacher-…` | `pretrained/enc-V2-v1`, probes | not started |
+| P0 | Depth-and-tactile PointNet reference: the upstream `multi-modality-plus` student, trained with the upstream BC trainer | — | D0 | `pretrained/depthref-axis-<ax>-v1`, eval metrics | not started |
+| P1 | RGB action imitation (BC on P0's actions) | encoder: V0–V4 | D3, encoder | eval metrics | not started |
+| P2 | RGB action imitation plus matching P0's 256-d PointNet feature with the fused vector | encoder: V0–V4 | D3, encoder | eval metrics | not started |
+| P3a | RGB without tactile input | strongest P1/P2 configuration | D3, encoder | eval metrics | not started |
+| P3b | Two RGB views: one shared encoder, view features fused back to one 256-d vector | strongest configuration | D3 with view B, encoder | eval metrics | not started |
+| P4 | ViT-Small encoder (about 22 M parameters), run only if the first RGB policy underperforms | strongest recipe | D2, D3 | `pretrained/enc-V<k>-vits-v1`, eval metrics | not started |
 
-## Policies
+- **Configs:** `dml/cfg/exp/P<n>.yaml`. The encoder is a config group, for example `encoder=V2`.
+- **Optional DAgger**, if simulator time allows: the RGB policy drives and P0 labels. It applies to
+  every compared RGB model or to none. Runs that use it carry the variant `dagger`.
 
-| ID | Question | Config | Inputs | Primary outputs | Status |
-| --- | --- | --- | --- | --- | --- |
-| P0 | Spatially fused depth reference (upstream `multi-modality-plus`) | `P0.yaml` | D1 | `pretrained/policy-P0-v1`, eval metrics | not started |
-| P1 | Cost of moving tactile input to a separate branch, with depth kept (upstream `aug`?) | `P1.yaml` | D1 | eval metrics | not started |
-| P2 | RGB + tactile with V0/V1/V2 encoders (frozen, then fine-tuned) | `P2-V0.yaml`, `P2-V1.yaml`, `P2-V2.yaml` | D1, encoders | eval metrics | not started |
-| P3 | Add a target matching P0's fused representation to the best P2 | `P3.yaml` | best P2, P0 | eval metrics | not started |
-| P4 | Two views; changed camera viewpoints, with and without viewpoint variation in training | `P4-*.yaml` | best RGB policy, two-view recording | eval metrics, inference time | not started |
+## Evaluation (all policies, P0 included)
 
-Order of priority (from the proposal): R0–D1, P0, P1, V0–V2, P2; then P3, P4.
+- **Episodes:** held-out object identities, identical initial states, several training seeds.
+- **Conditions:** one view, two views (P3b), and the depth reference P0.
+- **Camera robustness:** controlled camera-position perturbations (`eval=camshift`).
+- **Metrics:** success (definition still open, see [[project/Open Questions]]), achieved rotation,
+  drops, and the gap to P0 on held-out objects.
+- **Failure breakdown:** by object shape, occlusion and camera position.
 
-## Metrics recorded by every policy evaluation
+## Order of work
 
-Rotation achieved, drops or time to fall, results on held-out objects, and inference time. These are
-reported across repeated seeds on a fixed set of episodes.
+From the proposal's training sequence (§4.2) and scope decision (§4.1):
+
+1. R1, D0 and P0, with D1 alongside.
+2. D2 and D3; the V0, V1 and V2 encoders; P1 and P2 with each of them, using one fixed camera.
+3. Once that comparison works: V3, then V4, each with P1 and P2.
+4. P3a, P3b and camera perturbations; P4 if the first RGB policy underperforms; DAgger if time allows.

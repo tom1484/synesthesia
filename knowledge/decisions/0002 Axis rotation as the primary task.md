@@ -1,7 +1,8 @@
 # 0002 Axis rotation as the primary task
 
-Date: 2026-10-28. Status: accepted. Open details: [[project/Open Questions]] (which axis, contact-slot
-fix, object split).
+Date: 2026-10-28. Status: accepted. Open details: [[project/Open Questions]] (which axis, object
+split). The rationale was checked against the revised proposal the same day
+([[decisions/0004 Plan follows the revised proposal]]); it still holds, and only its wording changed.
 
 ## Decision
 
@@ -10,8 +11,9 @@ The pilot and the main experiments use upstream's three-axis rotation task (`tas
 
 ## Rationale
 
-- **Held-out shapes are central to the proposal.** The research questions and V2's expected benefit
-  are about held-out object shapes. Object set `C` has 16 shapes (`set_obj1` to `set_obj16`: blocks,
+- **Held-out shapes are central to the proposal.** Test objects are reserved so that an encoder can't
+  succeed by recognizing training shapes (§4.1), and the main policy outcome is the gap to the depth
+  policy on held-out objects (§3.2). Object set `C` has 16 shapes (`set_obj1` to `set_obj16`: blocks,
   thin blocks, cylinders, irregular blocks), so a real shape split is possible.
 - **The privileged teacher has to be trained anyway.** The repo ships no teacher checkpoints, so the
   cost of fixing the axis task is small compared with that training.

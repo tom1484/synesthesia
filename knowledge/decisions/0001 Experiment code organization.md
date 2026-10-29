@@ -1,7 +1,8 @@
 # 0001 Experiment code organization
 
 Date: 2026-10-28. Status: accepted (layout proposed; implementation pending).
-Plan: [[plans/Experiment Code Layout]].
+Plan: [[plans/Experiment Code Layout]]. The rationale's wording was updated the same day for the revised
+proposal ([[decisions/0004 Plan follows the revised proposal]]); the decision itself is unchanged.
 
 ## Decision
 
@@ -15,16 +16,19 @@ Plan: [[plans/Experiment Code Layout]].
 
 ## Rationale
 
-- **Comparisons depend on running the same code paths.** The V and P conditions differ in one factor
-  each, so they share data readers, policy heads and evaluation episodes. One package with config-level
-  variants makes this structural rather than a matter of discipline.
+- **Comparisons depend on running the same code paths.** The pretraining recipes (V0–V4) and the RGB
+  policy conditions (P1–P4) each change one factor, while data readers, the fusion module, the action
+  head and the evaluation episodes stay the same. One package with config-level variants makes this
+  structural rather than a matter of discipline.
 - **Most stages need no simulator.** Feature extraction, encoder distillation, probes and BC run on
   cached data. Keeping Isaac Gym out of them allows CPU tests on a Mac and avoids Isaac Gym's import-order
-  and Python 3.8 constraints where they don't apply.
+  and Python 3.8 constraints where they don't apply. Recording, DAgger and evaluation are the simulator
+  stages, all in `dml/sim/`.
 - **The infra already defines storage.** It owns run IDs, `CKPT_DIR`/`OUT_DIR`, GCS mapping and
   dataset caching, so reusing its layout means no second system of record.
 - **Immutable named artifacts make lineage checkable.** Each run's `inputs.json` names exactly what it
-  consumed, which matters because splits must be fixed before teacher features are computed.
+  consumed. This matters because the object split must be fixed before any demonstrations or teacher
+  features are produced.
 
 ## Rejected alternatives
 

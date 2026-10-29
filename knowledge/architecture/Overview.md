@@ -10,7 +10,7 @@ Code-derived snapshot, 2026-10-28. This describes what exists. Planned code (`dm
 | --- | --- | --- |
 | Rotation task | `isaacgymenvs/tasks/allegro_arm_morb_axis.py` (+ `tasks/base/vec_task.py`) | Allegro hand on an xArm6 in Isaac Gym; Baoding, wheel-wrench and axis rotation; tactile contacts, cameras, point clouds |
 | RL training | `isaacgymenvs/train.py`, `rl_games/`, `cfg/config.yaml`, `cfg/train/AllegroArmMOARPPO.yaml` | PPO privileged ("teacher") policy |
-| Teacher→student pipeline | `isaacgymenvs/train_distillation.py`, `distillation/`, `cfg/config_distill.yaml` | `distill.bc_training=collect` saves demonstrations; `=warmup` trains a BC student and evaluates it in simulation |
+| Teacher→student pipeline | `isaacgymenvs/train_distillation.py`, `distillation/`, `cfg/config_distill.yaml` | `distill.bc_training=collect` saves demonstrations; `=warmup` trains a point-cloud student with offline BC |
 | Launchers | `scripts/*.sh` | upstream commands per task (`teacher_*`, `collect_*`, `bc_*`) |
 | GPU workflow | `infra/` | Vast.ai instances, pinned image, code sync, `train`/`ckpt`/`data` tools, GCS |
 
@@ -20,14 +20,16 @@ Code-derived snapshot, 2026-10-28. This describes what exists. Planned code (`dm
 flowchart LR
   T["train.py + rl_games PPO<br/>privileged obs"] -->|"nn/*.pth"| C["train_distillation.py<br/>bc_training=collect<br/>distill_collect.py"]
   C -->|"teacher_batch_W_i.pt<br/>(obs, actions, sigmas, pointcloud)"| B["train_distillation.py<br/>bc_training=warmup<br/>distill_bc_warmup.py"]
-  B -->|"student .pth"| E["in-sim evaluation<br/>(inside the warmup trainer)"]
+  B --> ST["student checkpoints<br/>model_bc_&lt;it&gt;.pth"]
   S["Isaac Gym task<br/>allegro_arm_morb_axis.py"] -.-> T
   S -.-> C
-  S -.-> E
 ```
 
-Upstream does not save RGB images, depth images, camera parameters or object poses with
-demonstrations. Only the processed point cloud and the observation vector are kept.
+- **What demonstrations keep:** only the processed point cloud and the observation vector. RGB images,
+  depth images, camera parameters and object poses are not saved.
+- **Missing from the released code:** DAgger and student evaluation in simulation. The BC trainer
+  creates the environment but never steps it. Details:
+  [[architecture/modules/Upstream Task and Distillation]].
 
 ## Where code runs
 

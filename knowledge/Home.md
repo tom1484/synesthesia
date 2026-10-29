@@ -4,8 +4,9 @@
 
 - [[project/Current State]]
 - [[project/Open Questions]]
-- [[project/Proposal]]: the submitted proposal (original intent)
-- [[experiments/Experiment Matrix]]: every experiment, its config and status
+- [[project/Proposal]]: the research proposal (revised 2026-10-28)
+- [[experiments/Experiment Matrix]]: every experiment's ID, config and status
+- [[decisions/0004 Plan follows the revised proposal]]: what the revision changed, and old → new IDs
 
 ## Key notes
 

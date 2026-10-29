@@ -6,15 +6,24 @@ workflow-version: 1
 
 ## Objective
 
-Find out whether an RGB-and-tactile policy can keep most of the spatial reasoning of a
-depth-based Robot Synesthesia policy for in-hand rotation, by distilling spatial vision
-into an RGB encoder during training. Depth is available only during training; the deployed
-policy sees RGB images plus tactile activations through a separate branch.
+Find out whether an RGB-based policy can acquire enough of a depth-and-tactile Robot
+Synesthesia PointNet policy's spatial understanding for in-hand rotation that the depth
+camera can be removed at deployment. The deployed policy receives RGB images, tactile
+activations (as ordinary inputs, not projected into the image or into 3D points), robot
+state and task information. Depth is used only in training, through the PointNet reference.
 
-The work has two tracks: visual distillation (V0–V2: DINOv2 features, multiple depth
-teachers, and a point-cloud teacher) and policy experiments (P0–P4: depth reference,
-separate tactile input, RGB policies, fused-feature distillation, and two views with camera
-robustness). The full proposal is `knowledge/project/Proposal.md`.
+The work has two stages:
+
+- **Visual pretraining** trains one compact RGB encoder (ViT-Tiny) with different recipes:
+  from scratch, reconstruction, and distillation from DINOv2, then adding SAM and Depth
+  Anything (V0–V4).
+- **Policy distillation** first trains the depth-and-tactile PointNet reference.
+  RGB-and-tactile policies then learn its actions by behavior cloning, with and without
+  matching its intermediate PointNet feature. Tactile, camera-view and encoder-size
+  ablations follow (P0–P4).
+
+The full proposal is `knowledge/project/Proposal.md`. Experiment IDs are defined in
+`knowledge/experiments/Experiment Matrix.md`.
 
 The baseline is the released Robot Synesthesia codebase, vendored here. All experiments
 run in Isaac Gym simulation on rented Vast.ai GPUs. The primary task is axis rotation
@@ -99,8 +108,10 @@ Two further rules apply here:
 
 - Run results come only from `artifacts/metrics.json` of runs stored in GCS
   (`experiments/<RUN_ID>/`). Notes cite run IDs; they do not replace them.
-- `knowledge/project/Proposal.md` is the submitted proposal. It records the original
-  intent; it is not updated, and later decisions override it.
+- `knowledge/project/Proposal.md` is the user's research proposal (revised 2026-10-28).
+  Agents don't edit it. When the user revises it, the new version replaces the file, the
+  old one stays in git history, and the notes that depend on it are reconciled. Decision
+  records made after the proposal's date override it.
 
 ## Agent Roles
 
