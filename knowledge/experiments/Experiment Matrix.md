@@ -7,7 +7,8 @@ here. Code conventions: [[plans/Experiment Code Layout]].
 
 IDs follow the rows of the proposal's tables: §3.1 gives V0–V4 and §3.2 gives P0–P4. They were assigned
 on 2026-10-28, when the proposal was revised. Notes and commits from before then use the same letters
-for different experiments; [[decisions/0004 Plan follows the revised proposal]] maps old to new.
+for different experiments; [[decisions/0004 Plan follows the revised proposal]] maps old to new. V5 and
+D2p are additions outside the proposal ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]).
 
 All conditions use the axis task over object set `C` ([[decisions/0002 Axis rotation as the primary task]]),
 one object split with held-out object identities, and the same evaluation episodes.
@@ -20,6 +21,7 @@ one object split with held-out object identities, and the same evaluation episod
 | R1 | Privileged teacher RL (axis `<ax>`) | `pretrained/privteacher-axis-<ax>-v1` | R0, axis choice | not started |
 | D0 | P0's demonstrations: R1 rollouts on the training objects with `multi-modality-plus` point clouds (upstream `collect`) | `datasets/axis-<ax>-demo-v1` | R1, object split and object-selection patch | not started |
 | D1 | Recorder pilot: 224 × 224 RGB from the fixed view, synchronized with the point cloud, tactile, robot state and actions; measures throughput and bytes per step | `datasets/axis-<ax>-pilot` | `dml.sim` recorder, camera patch; R1 drives until P0 exists | not started |
+| D2p | Pilot of D2: the R0 smoke teacher drives 256 envs; one camera per env at a random viewpoint (224 × 224) every 8 steps; provisional split `c-pilot` | `datasets/axis-x-img-pilot` (25,600 images: train 18,167, val 933, test 6,500) | R0 | **done** 2026-10-29: run `20261029-025350-D2p-collect-w0` |
 | D2 | Pretraining images: RGB across training objects, hand configurations, contacts and camera viewpoints, plus held-out objects for probes only | `datasets/axis-<ax>-img-v1` and its teacher feature caches | D1 checks, object split | not started |
 | D3 | Paired policy data, with P0 driving: RGB (view A, plus view B for P3b), point cloud, tactile, robot observations, P0's actions and PointNet features | `datasets/axis-<ax>-paired-v1` | P0, D1 checks | not started |
 
@@ -37,6 +39,7 @@ whether a teacher helps.
 | V2 | DINOv2 feature distillation | D2, DINOv2 cache | `pretrained/enc-V2-vitt-v1`, probes | not started |
 | V3 | DINOv2 + SAM | D2, DINOv2 and SAM caches | `pretrained/enc-V3-vitt-v1`, probes | not started; after the first policy comparison |
 | V4 | DINOv2 + SAM + Depth Anything | D2, all three caches | `pretrained/enc-V4-vitt-v1`, probes | not started; after V3 |
+| V5 | DINOv2 + CLIP, Theia-style (not in the proposal; [[decisions/0005 Start pretraining with DINOv2 and CLIP]]) | D2p, caches `.dinov2-l14` and `.clip-l14` | encoder checkpoint, val/test losses | **running** on D2p (pipeline check) |
 
 Configs: `dml/cfg/exp/V<k>.yaml`.
 
@@ -70,7 +73,8 @@ strongest configuration.
 
 ## Order of work
 
-From the proposal's training sequence (§4.2) and scope decision (§4.1):
+From the proposal's training sequence (§4.2) and scope decision (§4.1). D2p and V5 started first, at the
+user's request, because they need no policy beyond the R0 smoke teacher.
 
 1. R1, D0 and P0, with D1 alongside.
 2. D2 and D3; the V0, V1 and V2 encoders; P1 and P2 with each of them, using one fixed camera.

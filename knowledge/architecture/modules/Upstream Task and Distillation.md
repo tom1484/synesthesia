@@ -9,7 +9,12 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   `task.env.axis=x|y|z`.
 - **Object assignment:** each environment gets one object, drawn uniformly from the whole set when the
   environment is created (`np.random.randint`), and keeps it for the run. No option restricts the list
-  or fixes the assignment.
+  or fixes the assignment. The index is in `object_class_indices` (int64 tensor). Upstream also builds
+  `object_class_indices_tensor` from it, then overwrites it with zeros right after
+  `super().__init__()`, so that one is always 0. Nothing upstream reads it.
+- **Frames:** the task's position tensors (`object_pos`, `fingertip_pos`, root and rigid-body states) are
+  in each environment's local frame, the same frame camera poses use. Checked on an instance: every env
+  reports its object near (0.63, 0.01, 0.22) at the start, with env origins 1.5 m apart.
 - **Actions:** 22 (6 arm + 16 hand joints).
 - **Per-frame observation (85):**
   - joint/proprioceptive block (45),
@@ -47,6 +52,15 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 - **Camera resolution and FOV** come from `cfg/task/AllegroArmMOAR.yaml`: **96×72**, FOV 69.4°.
 - **Camera pose** is hard-coded per observation type in `create_camera()`; the `camera.pos/rot` config
   keys are not used there. The stored pose gets ±1 cm noise per env.
+- **Cameras can be added from outside.** Upstream creates its camera after `prepare_sim`, so
+  `dml.sim.cameras` adds its own RGB sensors to a built task without a patch.
+- **Graphics device:** with `legacy_obs=True` and headless, VecTask drops the graphics device unless the
+  **top-level** task key `enableCameraSensors` is true. The YAML's `task.task.enableCameraSensors` is a
+  different key and doesn't prevent it.
+- **Rendering:** Isaac Gym draws the hand and arm links in random colors, different in every env. No
+  code sets them, except the viewer-only contact debug coloring.
+- **Composing the config outside `train.py`:** it needs Hydra 1.1 rules (`version_base="1.1"`), because
+  the defaults list sets `hydra/job_logging` without the `override` keyword.
 - **The depth point cloud** is built from depth plus segmentation, passed through
   `utils/pc_utils.process_robot_pc`, reduced to 512 points with farthest-point sampling, multiplied by
   1 + 0.6% noise, and expressed relative to a palm-center offset.

@@ -11,6 +11,7 @@
 ## Key notes
 
 - [[plans/Experiment Code Layout]]: where experiment code, data and outputs live
+- [[papers/Theia]]: Theia's distillation recipe as implemented in its code, and how V5 ports it
 - [[architecture/Overview]]: the system as implemented today
 - [[architecture/modules/Upstream Task and Distillation]]
 - [[architecture/modules/Infra Contract]]

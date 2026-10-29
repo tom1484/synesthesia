@@ -26,6 +26,9 @@ Track unresolved questions whose answers can change the project's direction. Lin
     (`object_pc_embeddings_C_pretrain_mug.pkl`), and the critic receives an object one-hot vector.
 - What would resolve it: a chosen held-out set (for example, one or two shapes per family), the patch,
   and a rule for whether R1 trains on all 16 shapes. D0 uses only training objects either way.
+- Placeholder in use: the pilot images (D2p) use `dml/cfg/splits/c_pilot.yaml`, which holds out one
+  shape per family (`set_obj5_block`, `set_obj10_thin_block_corner`, `set_obj12_cylinder_corner`,
+  `set_obj14_irregular_block_cross`). It is provisional, not a decision.
 
 ### What counts as success?
 
@@ -49,18 +52,15 @@ Track unresolved questions whose answers can change the project's direction. Lin
 - Open parts:
   - whether view A shares the depth camera's pose, as a second 224 × 224 camera or one camera for both;
   - where view B goes;
-  - the viewpoint range for the pretraining images (D2) and the perturbation sizes for evaluation;
-  - whether the teachers get upsampled 224 × 224 images or a higher-resolution render.
-- What would resolve it: the camera patch plus the D1 pilot, measuring throughput and bytes per step.
-
-### Vision dependencies on Python 3.8
-
-- Why it matters: the ViT student runs inside the simulator image for evaluation and DAgger, and that
-  image is pinned to Python 3.8 and PyTorch 2.3.1. DINOv2, SAM and Depth Anything are needed only by
-  `extract`.
-- Options: pin a `timm` version that still supports Python 3.8, or vendor a small ViT; run `extract` in
-  a separate environment.
-- Related: [[architecture/modules/Infra Contract]] (how to change the image).
+  - the perturbation sizes for evaluation;
+  - whether to keep Isaac Gym's random per-env link colors (hand and arm look different in every env)
+    or fix realistic ones. Policy cameras would see the same variation.
+- Settled for the pilot:
+  - Pretraining views come from a look-at rig around the hand: radius 0.30–0.50 m, azimuth ±90° about
+    +x, elevation 15–70°, FOV 55° (`dml/cfg/cameras/pretrain_random.yaml`).
+  - Teachers get the same 224 × 224 image, unresized.
+  - No upstream patch was needed for extra cameras.
+- What would resolve the rest: the D1 pilot, measuring throughput and bytes per step.
 
 ### Frozen or fine-tuned encoder during behavior cloning?
 
@@ -104,3 +104,6 @@ Track unresolved questions whose answers can change the project's direction. Lin
 - **Whether upstream `aug` matches the first proposal's P1** (depth with tactile in a separate branch):
   moot, because the revised proposal dropped that experiment
   ([[decisions/0004 Plan follows the revised proposal]], 2026-10-28).
+- **Vision dependencies on Python 3.8:** teachers run in a separate Python 3.11 environment
+  (`python-feat`), and the student ViT is our own code
+  ([[decisions/0006 Teachers run in a separate Python 3.11 environment]], 2026-10-28).

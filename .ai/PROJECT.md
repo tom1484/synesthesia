@@ -49,10 +49,14 @@ Upstream research code. Patch it only in small, clearly marked changes:
 
 Project code:
 
-- `dml/`: **planned, not yet created.** Our research package (data, sim recording and
-  evaluation, teachers, encoders, policies, losses, probes, stages, configs). The layout
-  is specified in `knowledge/plans/Experiment Code Layout.md`.
-- `tests/`: **planned.** CPU tests for `dml/`, runnable without Isaac Gym or a GPU.
+- `dml/`: our research package. Layout and conventions are in
+  `knowledge/plans/Experiment Code Layout.md`.
+  - Built so far: data formats, the simulator image recorder, teacher feature extraction,
+    and Theia-style encoder distillation.
+  - Policies, probes, DAgger and evaluation are stubs.
+  - Run stages as `python -m dml.stages.<stage> exp=<ID>`; `extract` runs with `python-feat`.
+- `tests/`: CPU tests for `dml/`, runnable without Isaac Gym or a GPU. The commands that run
+  them under Python 3.8 and 3.11 are in the plan's "Running the tests".
 - `infra/`: Vast.ai GPU workflow, covering the `gpu` CLI, the pinned Docker image, code
   sync, and the on-instance `train` / `ckpt` / `data` tools. The reference is
   `infra/README.md`, usage is in `infra/GUIDE.md`, and test results are in
