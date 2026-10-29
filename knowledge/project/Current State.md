@@ -17,8 +17,11 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 
 ## Active Work
 
-- **V5 on D2p:** images recorded and pushed; teacher features being extracted; encoder training to
-  follow. Runs and results: [[experiments/V5 DINOv2 and CLIP distillation]].
+- **V5 on D2p:**
+  - Images recorded and pushed; DINOv2 and CLIP caches extracted, uploading to GCS in the background.
+  - Encoder training is running: run `20261029-032748-V5-enc-vitt-s0` on `dev`, about 100 min,
+    uploading every 10 min.
+  - Runs and results: [[experiments/V5 DINOv2 and CLIP distillation]].
 - **Image push pending.** The image with the Python 3.11 feature-extraction environment is built
   locally but not pushed: ghcr.io refused the stored Docker credential, and logging in needs the user
   (see Next Actions). `dev` has the same environment installed by hand.

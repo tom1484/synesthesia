@@ -25,5 +25,21 @@ the teachers on held-out shapes (test loss compared with val loss).
 
 | Run | What | Outcome |
 | --- | --- | --- |
-| `20261029-025350-D2p-collect-w0` | record D2p (256 envs × 100 frames, every 8 steps) | done in 381 s, about 600 env-steps/s on an RTX 3060 |
-| `20261029-030640-V5-extract` | DINOv2 and CLIP caches, float32 compute with TF32 | running |
+| `20261029-025350-D2p-collect-w0` | record D2p (256 envs × 100 frames, every 8 steps) | done in 381 s, about 600 env-steps/s on an RTX 3060; dataset pushed and verified (3.86 GB) |
+| `20261029-030640-V5-extract` | DINOv2 and CLIP caches, float32 compute with TF32 | done in 21 min (about 40 images/s per teacher); caches `axis-x-img-pilot.dinov2-l14` and `.clip-l14`, 13 GB each |
+| `20261029-032748-V5-enc-vitt-s0` | ViT-Tiny distillation, 100 epochs | running; after epoch 1: val main 0.688 (cos 0.718), test main 0.687 (cos 0.716) |
+
+## Observations so far
+
+- **Caches:**
+  - DINOv2 per-channel std is 0.18–5.2.
+  - CLIP's is 0.38–17.9, with token values up to about 220 (its known large activations), still well
+    within float16.
+  - Both stats cover exactly the train split (18,167 × 256 tokens).
+- **Training throughput:** about 375 images/s on the RTX 3060 (about 1 min per epoch), so the run
+  takes about 100 min.
+  - The GPU idles part of the time. The data loader moves about 1.2 MB of memory-mapped features per
+    image.
+  - GPU work alone would allow about 550 images/s.
+  - Options for the next run: more loader workers, or holding the caches in RAM when the host has the
+    memory (this one has 188 GB).
