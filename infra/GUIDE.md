@@ -50,7 +50,7 @@ Three rules hold everything together:
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
-| W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | not created yet; W&B stays off until it exists |
+| W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` |
 | Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-29 (disk kept and billed; `gpu start dev`) |
 | Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0` | uploaded |
 
@@ -285,9 +285,10 @@ that should log, see [Training curves on W&B](#training-curves-on-wb).
 
 Setup, once:
 
-1. Copy your API key from <https://wandb.ai/authorize> into the file that `wandb.key_file`
-   names in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). The file holds the key on one
-   line and has mode 600.
+1. Create an API key (W&B: User settings → API keys → New key) and copy it from the dialog
+   that shows it: W&B shows the full key only once. Save it to the file that `wandb.key_file`
+   names in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`), on one line, mode 600:
+   `(umask 077; pbpaste > ~/.config/mlinfra/wandb-key)`.
 2. Optional: set `wandb.entity` (a team; default: the key's own user) in the same file. Runs go
    to the W&B project `wandb.project`, `dml-final` (if null, the infra `project` name).
 3. Run `gpu init <alias>` on instances that are already running; `gpu launch` and `gpu start`

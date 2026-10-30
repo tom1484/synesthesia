@@ -189,9 +189,9 @@ Bugs found on the GPUs and fixed:
   - Recording 224 × 224 RGB from 256 envs: about 600 env-steps/s (run `20261029-025350-D2p-collect-w0`).
 - [x] **Instance shape:** this `dev` host has 72 CPUs and 188 GB RAM, so feature caches fit in page cache.
 
-## W&B (2026-10-29)
+## W&B (2026-10-29, online 2026-10-30)
 
-Checked on the Mac. The online path waits for an API key.
+Checked on the Mac first, then online on `dev`.
 
 - [x] wandb 0.24.2 (already in the Isaac Gym environment's lock) runs under Python 3.8 in a uv env:
       offline runs accept our run IDs (dots, hyphens, underscores) with `resume="allow"`. An explicit
@@ -211,15 +211,23 @@ Checked on the Mac. The online path waits for an API key.
       `key REJECTED ... AuthenticationError: API key verification failed`.
 - [x] `instance.env` gets `WANDB_PROJECT` (`wandb.project`, else `project`), plus `WANDB_ENTITY`
       when `wandb.entity` is set.
-- [ ] **Online, on an instance**, once the key exists:
-  - `gpu init` installs the key, and `gpu-check` prints `key accepted`.
-  - A short `train_encoder` run appears on wandb.ai under its run ID.
-  - Rerunning it in the same checkpoint directory continues the same W&B run.
+- [x] **Online, on `dev`** (2026-10-30):
+  - `gpu init` installs the key, and `gpu-check` prints `key accepted: user cchen3011, default entity
+    cchen3011-georgia-institute-of-technology; runs go to cchen3011-georgia-institute-of-technology/dml-final`.
+  - A full `train_encoder` run (`20261030-011801-V5-enc-vitt-s0`, the V5 repeat) appears on wandb.ai
+    under its run ID, in project `dml-final`, group `V5`, job type `train_encoder`. Its config holds
+    the stage config and the infra metadata (instance, image, GPU, commit). The first history point
+    reached the server about a minute after it was logged.
+  - **New-format keys** (`wandb_v1_`, 86 characters) work with wandb 0.24.2: it accepts any key of 40
+    or more characters and sends it as HTTP Basic auth (`api:<key>`). The first key saved was
+    rejected (`401 invalid api key`) from the instance and from the Mac alike; a newly created key
+    worked. W&B shows the full key only once, in the dialog after creating it.
+- [ ] Rerunning a `train_encoder` run in the same checkpoint directory continues the same W&B run.
 - [ ] Upstream `train.py` with `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}`.
 
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
 - [x] Push the image with the feature-extraction environment and the W&B tools (2026-10-29)
-- [ ] W&B online check (needs an API key in `~/.config/mlinfra/wandb-key`)
+- [x] W&B online check (2026-10-30). Still open: resuming a W&B run, and the upstream `train.py` flags
 - [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

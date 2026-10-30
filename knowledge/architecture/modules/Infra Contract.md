@@ -46,8 +46,9 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
   instance to `dml-final` and the key's own user.
 - **Local files:** `/workspace/outputs/<RUN_ID>/wandb/`, not uploaded to GCS.
 - **Check:** `gpu-check` reports whether the key is installed and accepted.
-- **Status (2026-10-29):** set up and tested offline on the Mac; no key exists yet, so nothing has
-  logged online.
+- **Status (2026-10-30):** online. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`
+  (the key's default entity). The first online run is `20261030-011801-V5-enc-vitt-s0`. Not yet
+  tried: resuming a W&B run, and upstream training with the W&B flags.
 
 ## Sync exclusions (both directions)
 
