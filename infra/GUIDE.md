@@ -288,8 +288,8 @@ Setup, once:
 1. Copy your API key from <https://wandb.ai/authorize> into the file that `wandb.key_file`
    names in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). The file holds the key on one
    line and has mode 600.
-2. Optional: set `wandb.entity` (a team; default: the key's own user) and `wandb.project`
-   (default: `in-hand-rotation`) in the same file.
+2. Optional: set `wandb.entity` (a team; default: the key's own user) in the same file. Runs go
+   to the W&B project `wandb.project`, `dml-final` (if null, the infra `project` name).
 3. Run `gpu init <alias>` on instances that are already running; `gpu launch` and `gpu start`
    do it themselves. On the instance, `gpu-check` should then print `key accepted` and where
    runs go.

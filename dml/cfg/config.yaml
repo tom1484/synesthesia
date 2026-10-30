@@ -16,7 +16,7 @@ device: cuda:0
 
 wandb:               # training curves on wandb.ai (dml/tracking.py); TensorBoard is always written
   mode: auto         # auto (online when an API key is available, else off) | online | offline | disabled
-  project: ${oc.env:WANDB_PROJECT,in-hand-rotation}   # infra exports WANDB_PROJECT from wandb.project
+  project: ${oc.env:WANDB_PROJECT,dml-final}          # infra exports WANDB_PROJECT from wandb.project
   entity: ${oc.env:WANDB_ENTITY,null}                 # null: the API key's default entity
   tags: []
 

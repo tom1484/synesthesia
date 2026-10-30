@@ -41,9 +41,9 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 - **Key:** `wandb.key_file` in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). `gpu init` copies it
   to the instance, and `ws-init` writes it into the `api.wandb.ai` entry of `/root/.netrc`. No key, no
   W&B: `dml` runs then log to TensorBoard only.
-- **Defaults:** `WANDB_PROJECT` (infra `wandb.project`, else `in-hand-rotation`) and, when set,
-  `WANDB_ENTITY` are exported on every instance. `dml`'s `wandb.project` and `wandb.entity` default to
-  them.
+- **Defaults:** `WANDB_PROJECT` (infra `wandb.project`: `dml-final`) and, when set, `WANDB_ENTITY` are
+  exported on every instance. `dml`'s `wandb.project` and `wandb.entity` default to them, and off an
+  instance to `dml-final` and the key's own user.
 - **Local files:** `/workspace/outputs/<RUN_ID>/wandb/`, not uploaded to GCS.
 - **Check:** `gpu-check` reports whether the key is installed and accepted.
 - **Status (2026-10-29):** set up and tested offline on the Mac; no key exists yet, so nothing has

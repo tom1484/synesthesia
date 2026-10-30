@@ -36,7 +36,7 @@ sky:
 wandb:
   key_file: null                     # W&B API key (wandb.ai/authorize), one line, mode 600; `gpu init` copies it to instances
   entity: null                       # null: the key's default entity (your user)
-  project: null                      # null: `project` above
+  project: dml-final                 # null: `project` above
 
 limits:
   max_instances: 2
