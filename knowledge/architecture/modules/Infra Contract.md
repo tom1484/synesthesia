@@ -63,10 +63,10 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 - **Feature-extraction environment:** `python-feat` (`/opt/conda/envs/feat`), with Python 3.11,
   PyTorch 2.5.1 / CUDA 12.1, transformers 4.46.3 and hydra-core 1.3.2. It is used only by `extract`
   ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]). Hugging Face weights cache
-  under `HF_HOME=/workspace/pretrained/hf`. These are in the image built 2026-10-29, which is not pushed
-  yet: pushing needs the macOS keychain, so it has to run from the user's terminal. On `dev` the same
-  environment was installed from `infra/docker/locks-feat/`. The new instance tools (W&B) need no
-  image: `gpu init` copies `infra/remote/` to every instance.
+  under `HF_HOME=/workspace/pretrained/hf`. Both are in the image `py38-cu121-8a9790f078a1` (pushed
+  2026-10-29). `dev` was launched from the previous image and has the same environment installed from
+  `infra/docker/locks-feat/`. Instance tools need no new image: `gpu init` copies `infra/remote/` to
+  every instance.
 - **Isaac Gym** is installed per instance from GCS.
 - **Changing dependencies:** edit `infra/docker/{environment.yml,requirements.in}`, run `lock.sh`,
   then `gpu image build --push`, and commit `infra/docker/`.

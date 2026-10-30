@@ -24,10 +24,10 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 - **W&B integration: built, not yet used online.** `dml.tracking` logs `dml` training curves to W&B
   whenever an API key is installed, and TensorBoard always. Infra installs the key and sets the W&B
   project defaults. It waits for the user's API key ([[architecture/modules/Infra Contract]], W&B).
-- **Image push pending.** The image with the Python 3.11 feature-extraction environment is built
-  locally. The user has logged Docker in to ghcr.io, but the push can't read that login from the
-  agent's session (macOS keychain), so it has to run from the user's terminal. `dev` has the same
-  environment installed by hand.
+- **Image pushed** (2026-10-29): `py38-cu121-8a9790f078a1`, with the Python 3.11 feature-extraction
+  environment, is pinned in `infra/docker/IMAGE`; new instances get it. `dev` runs the previous image
+  with the same environment installed by hand. Pushes run from the user's terminal: the agent's
+  session can't read the Docker login from the macOS keychain.
 - The proposal was revised on 2026-10-28; experiment IDs were reassigned
   ([[decisions/0004 Plan follows the revised proposal]]).
 
@@ -69,15 +69,13 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. **User, from a terminal:** `gpu image build --push` (tag `py38-cu121-8a9790f078a1`). Then commit
-   `infra/docker/IMAGE`.
-2. **User:** save a W&B API key to `~/.config/mlinfra/wandb-key` (one line, mode 600). Then, on the next
+1. **User:** save a W&B API key to `~/.config/mlinfra/wandb-key` (one line, mode 600). Then, on the next
    instance start, check `gpu-check` and a short `train_encoder` run online (`infra/docs/VALIDATION.md`,
    W&B).
-3. Choose the axis and the object split for set `C`, and record them as decisions.
-4. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
+2. Choose the axis and the object split for set `C`, and record them as decisions.
+3. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
    run gives the baseline: about 1,500 env-steps/s at 512 envs on an RTX 3060. Upstream uses 8192 envs.
-5. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
+4. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.
-6. Record D2 with R1 (or P0) driving and the chosen split. Rerun V5 there, and V0–V2 per the proposal.
+5. Record D2 with R1 (or P0) driving and the chosen split. Rerun V5 there, and V0–V2 per the proposal.

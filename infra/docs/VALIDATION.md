@@ -171,15 +171,16 @@ Bugs found on the GPUs and fixed:
       hydra-core 1.3.2. The Isaac Gym locks are unchanged.
 - [x] The image with both environments builds locally:
       `ghcr.io/tom1484/synesthesia-env:py38-cu121-62a04f3fc37b`, 3.5 min with the earlier layers cached.
-- [ ] **Push:** ghcr.io rejected it (`unauthorized: User cannot be authenticated with the token
-      provided`); Docker's stored ghcr credential is no longer valid. Needs
-      `gh auth token | docker login ghcr.io -u tom1484 --password-stdin`, then `gpu image build --push`.
-      Until then `infra/docker/IMAGE` pins the previous image.
-  - Second attempt, after the user logged in: the build was fully cached, but the push failed with
-    `error getting credentials ... keychain cannot be accessed because the current session does not
-    allow user interaction`. Docker's credential helper (`osxkeychain`) can list the ghcr.io login
-    but not read it from the agent's non-interactive session. The push has to run from a normal
-    terminal.
+- [x] **Push** (2026-10-29, from the user's terminal): `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1`,
+      7.42 GB compressed, 14 layers. The tag moved from `62a04f3fc37b` because the W&B tools changed
+      `infra/remote/`, which is part of the image. An anonymous pull token reads the manifest, and its
+      digest matches `infra/docker/IMAGE`.
+  - Two earlier attempts from the agent's session failed. First, Docker's stored ghcr.io credential
+    had expired (`unauthorized: User cannot be authenticated with the token provided`). Then, after
+    the user logged in again: `error getting credentials ... keychain cannot be accessed because the
+    current session does not allow user interaction`. Docker's credential helper (`osxkeychain`) can
+    list the ghcr.io login but not read it from a non-interactive session, so pushes run from a
+    normal terminal.
 - [x] **On `dev` (previous image):** the same environment was installed from `locks-feat/` at
       `/opt/conda/envs/feat` with a `python-feat` link. micromamba took 12 s and pip 6 min.
       `python-feat` reports torch 2.5.1+cu121 with CUDA available and transformers 4.46.3.
@@ -219,7 +220,6 @@ Checked on the Mac. The online path waits for an API key.
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
-- [ ] Push the image with the feature-extraction environment and the W&B tools (needs the ghcr.io
-      login above, from a normal terminal)
+- [x] Push the image with the feature-extraction environment and the W&B tools (2026-10-29)
 - [ ] W&B online check (needs an API key in `~/.config/mlinfra/wandb-key`)
 - [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

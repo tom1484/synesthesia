@@ -38,8 +38,9 @@ Python 3.8" question in [[project/Open Questions]].
 
 ## Status of the image
 
-- **Locked and built:** `ghcr.io/tom1484/synesthesia-env:py38-cu121-62a04f3fc37b`.
-- **Not pushed:** the push needs a ghcr.io login on the Mac. Until then `infra/docker/IMAGE` still pins
-  the previous image. After the user logged in (2026-10-29), the push still failed from the agent's
-  session, which can't read the login from the macOS keychain; the user runs it from a terminal.
-- **Run on `dev` meanwhile:** the same environment was installed from `locks-feat/` at the same path.
+- **Pushed** (2026-10-29) as `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` and pinned in
+  `infra/docker/IMAGE`. The tag differs from the first local build (`62a04f3fc37b`) because the W&B
+  tools changed `infra/remote/`, which is part of the image. The push had to run from the user's
+  terminal: the agent's session can't read the Docker login from the macOS keychain.
+- **`dev`** was launched from the previous image. The same environment was installed there from
+  `locks-feat/` at the same path.

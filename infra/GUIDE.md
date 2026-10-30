@@ -45,7 +45,7 @@ Three rules hold everything together:
 | --- | --- | --- |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
 | Config | `infra/config.yaml` (git-ignored) | filled in |
-| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-63236f48550d` | public; the digest is pinned in `infra/docker/IMAGE`. A newer one (feature-extraction environment, W&B tools) is built locally and waits for `gpu image build --push` from a terminal |
+| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `dev` runs the previous image (`63236f48550d`), with the feature environment installed by hand |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
