@@ -51,8 +51,8 @@ Three rules hold everything together:
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
 | W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` |
-| Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-29 (disk kept and billed; `gpu start dev`) |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0` | uploaded |
+| Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-30 (disk kept and billed; `gpu start dev`) |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0` | uploaded |
 
 Check live state at any time:
 

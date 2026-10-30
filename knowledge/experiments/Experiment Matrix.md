@@ -39,7 +39,7 @@ whether a teacher helps.
 | V2 | DINOv2 feature distillation | D2, DINOv2 cache | `pretrained/enc-V2-vitt-v1`, probes | not started |
 | V3 | DINOv2 + SAM | D2, DINOv2 and SAM caches | `pretrained/enc-V3-vitt-v1`, probes | not started; after the first policy comparison |
 | V4 | DINOv2 + SAM + Depth Anything | D2, all three caches | `pretrained/enc-V4-vitt-v1`, probes | not started; after V3 |
-| V5 | DINOv2 + CLIP, Theia-style (not in the proposal; [[decisions/0005 Start pretraining with DINOv2 and CLIP]]) | D2p, caches `.dinov2-l14` and `.clip-l14` | encoder checkpoint, val/test losses | **done** on D2p 2026-10-29 (pipeline check): run `20261029-032748-V5-enc-vitt-s0`, val main 0.283, test 0.286; see [[experiments/V5 DINOv2 and CLIP distillation]] |
+| V5 | DINOv2 + CLIP, Theia-style (not in the proposal; [[decisions/0005 Start pretraining with DINOv2 and CLIP]]) | D2p, caches `.dinov2-l14` and `.clip-l14` | encoder checkpoint, val/test losses | **done** on D2p 2026-10-29 (pipeline check): run `20261029-032748-V5-enc-vitt-s0`, val main 0.283, test 0.286. Repeated 2026-10-30 on W&B with identical numbers (`20261030-011801-V5-enc-vitt-s0`); see [[experiments/V5 DINOv2 and CLIP distillation]] |
 
 Configs: `dml/cfg/exp/V<k>.yaml`.
 

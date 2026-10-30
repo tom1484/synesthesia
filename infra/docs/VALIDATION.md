@@ -217,7 +217,8 @@ Checked on the Mac first, then online on `dev`.
   - A full `train_encoder` run (`20261030-011801-V5-enc-vitt-s0`, the V5 repeat) appears on wandb.ai
     under its run ID, in project `dml-final`, group `V5`, job type `train_encoder`. Its config holds
     the stage config and the infra metadata (instance, image, GPU, commit). The first history point
-    reached the server about a minute after it was logged.
+    reached the server about a minute after it was logged. The run ended `finished`, with 380 history
+    points up to step 14100 and a summary equal to `metrics.json`.
   - **New-format keys** (`wandb_v1_`, 86 characters) work with wandb 0.24.2: it accepts any key of 40
     or more characters and sends it as HTTP Basic auth (`api:<key>`). The first key saved was
     rejected (`401 invalid api key`) from the instance and from the Mac alike; a newly created key

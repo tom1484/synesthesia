@@ -27,7 +27,8 @@ the teachers on held-out shapes (test loss compared with val loss).
 | --- | --- | --- |
 | `20261029-025350-D2p-collect-w0` | record D2p (256 envs × 100 frames, every 8 steps) | done in 381 s, about 600 env-steps/s on an RTX 3060; dataset pushed and verified (3.86 GB) |
 | `20261029-030640-V5-extract` | DINOv2 and CLIP caches, float32 compute with TF32 | done in 21 min (about 40 images/s per teacher); caches `axis-x-img-pilot.dinov2-l14` and `.clip-l14`, 13 GB each |
-| `20261029-032748-V5-enc-vitt-s0` | ViT-Tiny distillation, 100 epochs | done 2026-10-29 in 93 min, exit 0; final val main 0.283, test main 0.286; best val 0.2825 at epoch 84 (`best.pth`). Checkpoints, TensorBoard, log and `metrics.json` in GCS |
+| `20261029-032748-V5-enc-vitt-s0` | ViT-Tiny distillation, 100 epochs | done 2026-10-29 in 93 min, exit 0; final val main 0.283, test main 0.286; best val 0.2825 at epoch 65 (`best.pth`). Checkpoints, TensorBoard, log and `metrics.json` in GCS |
+| `20261030-011801-V5-enc-vitt-s0` | the same run again (same config, seed and caches), logged to W&B | done 2026-10-30 in 101 min, exit 0; every logged number identical to the run above (see Repeat). In GCS like the first; curves on W&B: [dml-final/20261030-011801-V5-enc-vitt-s0](https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/20261030-011801-V5-enc-vitt-s0) |
 
 ## Results (run `20261029-032748-V5-enc-vitt-s0`)
 
@@ -43,6 +44,8 @@ Losses are distances (lower is better): `main` = 0.9 · (1 − cos) + 0.1 · smo
   flat within ±0.001 to epoch 100. Training loss kept falling, so a train–val gap of about 0.05 opened
   while val stood still. On these 18k images val stops improving at about epoch 50; more images (D2),
   not more epochs, is the next lever.
+- **Best epoch:** 65, at 0.28248. Epoch 84 (0.28251) and 81 (0.28258) are within 0.0001 of it; the
+  4-decimal log can't separate them, W&B's full-precision history of the repeat does.
 - **Held-out shapes cost almost nothing:** test is slightly below val for the first five epochs, then
   above it by a gap that grows to 0.003 at epoch 100. That is weak evidence: the object covers a small part of each frame, so the token-averaged loss is dominated by the
   hand, arm and background, which are the same in both splits. Probes on object geometry, not this
@@ -51,6 +54,18 @@ Losses are distances (lower is better): `main` = 0.9 · (1 − cos) + 0.1 · smo
 - **The pipeline works end to end:** recording, caches, distillation, checkpoints and upload. The
   encoder (`checkpoints/encoder.pth`, 22 MB) is not promoted to `pretrained/`: it comes from the pilot
   data and split, and no downstream stage consumes it yet.
+
+## Repeat (run `20261030-011801-V5-enc-vitt-s0`)
+
+The first run again, on the same instance and caches, to watch it on W&B (2026-10-30).
+
+- **Deterministic:** the numbers are identical, not close: all 100 epochs of val and test losses and
+  all 282 training-loss points (every 50 steps) as logged, to 4 decimals, and all 22 metrics in
+  `metrics.json` to full float precision. On this setup (one RTX 3060, the same image, seed 0) the training is bit-for-bit
+  reproducible, so repeating a run with the same seed measures nothing; seed variance needs other seeds.
+- **Throughput:** 355 images/s on average against 371. The first epoch took 145 s against about
+  56 s, because the instance had been restarted and the caches were read from disk rather than from
+  the page cache. Epochs 2–100 took 59.4 s each on average. The run took 101 min in all.
 
 ## Observations during the runs
 

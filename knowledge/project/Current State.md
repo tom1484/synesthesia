@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-10-29
+Updated: 2026-10-30
 
 ## Current Objective
 
@@ -20,10 +20,14 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 - **V5 on D2p: done** (2026-10-29). Run `20261029-032748-V5-enc-vitt-s0` finished 100 epochs: val main
   0.283, test (held-out shapes) 0.286, flat from about epoch 50. The dataset, both feature caches and
   the run are verified in GCS. Results: [[experiments/V5 DINOv2 and CLIP distillation]].
-- **`dev` is stopped** (disk kept, storage still billed). `gpu start dev` brings it back with its caches.
-- **W&B integration: built, not yet used online.** `dml.tracking` logs `dml` training curves to W&B
-  whenever an API key is installed, and TensorBoard always. Infra installs the key and sets the W&B
-  project defaults. It waits for the user's API key ([[architecture/modules/Infra Contract]], W&B).
+  - Repeated on 2026-10-30 to watch it on W&B (`20261030-011801-V5-enc-vitt-s0`): every number is
+    identical, so training on this setup is deterministic and only new seeds measure variance.
+- **`dev` is stopped** (2026-10-30; disk kept, storage still billed). `gpu start dev` brings it back with
+  its caches.
+- **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
+  installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
+  Not yet tried: resuming a W&B run, and upstream training with the W&B flags
+  ([[architecture/modules/Infra Contract]], W&B).
 - **Image pushed** (2026-10-29): `py38-cu121-8a9790f078a1`, with the Python 3.11 feature-extraction
   environment, is pinned in `infra/docker/IMAGE`; new instances get it. `dev` runs the previous image
   with the same environment installed by hand. Pushes run from the user's terminal: the agent's
@@ -69,13 +73,10 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. **User:** save a W&B API key to `~/.config/mlinfra/wandb-key` (one line, mode 600). Then, on the next
-   instance start, check `gpu-check` and a short `train_encoder` run online (`infra/docs/VALIDATION.md`,
-   W&B).
-2. Choose the axis and the object split for set `C`, and record them as decisions.
-3. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
+1. Choose the axis and the object split for set `C`, and record them as decisions.
+2. Estimate the cost of training the privileged teacher on 12–24 GB GPUs, then train it (R1). The smoke
    run gives the baseline: about 1,500 env-steps/s at 512 envs on an RTX 3060. Upstream uses 8192 envs.
-4. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
+3. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.
-5. Record D2 with R1 (or P0) driving and the chosen split. Rerun V5 there, and V0–V2 per the proposal.
+4. Record D2 with R1 (or P0) driving and the chosen split. Rerun V5 there, and V0–V2 per the proposal.
