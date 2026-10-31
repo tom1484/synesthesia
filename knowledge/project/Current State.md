@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-10-30
+Updated: 2026-10-31
 
 ## Current Objective
 
@@ -22,8 +22,15 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
   the run are verified in GCS. Results: [[experiments/V5 DINOv2 and CLIP distillation]].
   - Repeated on 2026-10-30 to watch it on W&B (`20261030-011801-V5-enc-vitt-s0`): every number is
     identical, so training on this setup is deterministic and only new seeds measure variance.
-- **`dev` is stopped** (2026-10-30; disk kept, storage still billed). `gpu start dev` brings it back with
+  - Seeds 1 and 2 (2026-10-30, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`):
+    final val main 0.2839 ± 0.0005 over seeds 0–2, test 0.2866 ± 0.0005; the test–val gap (0.0027)
+    holds in every seed; best epochs 65, 81, 67 are noise. Recipe differences under about 0.002 on
+    this loss need more than one seed each.
+- **`dev` is stopped** (2026-10-31; disk kept, storage still billed). `gpu start dev` brings it back with
   its caches.
+  - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
+    agent's local watcher, which was to stop it, ended with the agent session. A run that must stop the
+    instance when it ends needs a watcher that outlives the session, or a person who checks.
 - **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
   installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
   Not yet tried: resuming a W&B run, and upstream training with the W&B flags
