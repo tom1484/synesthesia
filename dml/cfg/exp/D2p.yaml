@@ -1,5 +1,5 @@
 # @package _global_
-# D2p: pilot pretraining images. The R0 smoke teacher drives; provisional object split.
+# D2p: pilot pretraining images. The R0 smoke teacher drives; object split c-pilot.
 exp_id: D2p
 collect:
   dataset: axis-x-img-pilot

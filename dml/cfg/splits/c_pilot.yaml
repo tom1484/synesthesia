@@ -1,5 +1,5 @@
-# PROVISIONAL split for pilots only. The real object split is an open question
-# (knowledge/project/Open Questions.md). One held-out shape per family of set C.
+# The object split for set C (knowledge/decisions/0008): one held-out shape per family.
+# Named c-pilot because it started as the pilot split; D2p and V5 record that name.
 name: c-pilot
 heldout:
   - set_obj5_block

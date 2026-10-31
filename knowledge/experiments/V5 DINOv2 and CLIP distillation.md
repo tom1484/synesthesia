@@ -9,7 +9,7 @@ proposal's recipes ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]). 
 | Part | Setting | Where |
 | --- | --- | --- |
 | Images | D2p, `datasets/axis-x-img-pilot`: 25,600 renders, 224 × 224, random viewpoints, R0 smoke teacher driving | `dml/cfg/exp/D2p.yaml`, `dml/cfg/cameras/pretrain_random.yaml` |
-| Split | provisional `c-pilot`: 4 held-out shapes (test 6,500), val 5% of training trajectories (933), train 18,167 | `dml/cfg/splits/c_pilot.yaml` |
+| Split | `c-pilot` (the object split since 2026-10-31, [[decisions/0008 Hold out one shape per family]]): 4 held-out shapes (test 6,500), val 5% of training trajectories (933), train 18,167 | `dml/cfg/splits/c_pilot.yaml` |
 | Teachers | `facebook/dinov2-large`, `openai/clip-vit-large-patch14`; last hidden state, 16 × 16 × 1024 each, same unresized image | `dml/teachers/` |
 | Student | ViT-Tiny/16 (5.52 M), random init | `dml/encoders/vit.py` |
 | Translators | Theia `lconv`, hidden 192 | `dml/encoders/translators.py` |
@@ -17,8 +17,8 @@ proposal's recipes ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]). 
 | Optimizer | AdamW, lr 2e-3 × 128 / 512 = 5e-4, wd 0.01, 10% linear warmup then constant, bf16 autocast | `dml/stages/train_encoder.py` |
 | Length | 100 epochs, batch 128 | `dml/cfg/config.yaml` `distill` |
 
-**What counts as a result:** nothing yet. D2p uses a barely trained driving policy and a placeholder
-split, so V5 on D2p checks the pipeline. It is also a first look at whether the student can match
+**What counts as a result:** nothing yet. D2p uses a barely trained driving policy (the split was a
+placeholder then and has since been adopted), so V5 on D2p checks the pipeline. It is also a first look at whether the student can match
 the teachers on held-out shapes (test loss compared with val loss).
 
 ## Runs

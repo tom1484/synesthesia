@@ -11,19 +11,21 @@ for different experiments; [[decisions/0004 Plan follows the revised proposal]] 
 D2p are additions outside the proposal ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]).
 
 All conditions use the axis task over object set `C` ([[decisions/0002 Axis rotation as the primary task]]),
-one object split with held-out object identities, and the same evaluation episodes.
+one object split with held-out object identities, and the same evaluation episodes. Axis: x
+([[decisions/0007 Rotate about the x axis]]). Split: `c-pilot`, one held-out shape per family
+([[decisions/0008 Hold out one shape per family]]).
 
 ## Prerequisites and data
 
 | ID | What | Produces | Depends on | Status |
 | --- | --- | --- | --- | --- |
 | R0 | Fix the axis contact layout; axis teacher smoke on infra | working `teacher_axis` | [[decisions/0003 Pad axis contact slots to 49]] | **done** 2026-10-28: run `20261028-154826-axis-smoke` (x-axis, 512 envs, 50 epochs, exit 0, best reward 0.34 → 16.53) |
-| R1 | Privileged teacher RL (axis `<ax>`) | `pretrained/privteacher-axis-<ax>-v1` | R0, axis choice | not started |
-| D0 | P0's demonstrations: R1 rollouts on the training objects with `multi-modality-plus` point clouds (upstream `collect`) | `datasets/axis-<ax>-demo-v1` | R1, object split and object-selection patch | not started |
-| D1 | Recorder pilot: 224 × 224 RGB from the fixed view, synchronized with the point cloud, tactile, robot state and actions; measures throughput and bytes per step | `datasets/axis-<ax>-pilot` | `dml.sim` recorder, camera patch; R1 drives until P0 exists | not started |
-| D2p | Pilot of D2: the R0 smoke teacher drives 256 envs; one camera per env at a random viewpoint (224 × 224) every 8 steps; provisional split `c-pilot` | `datasets/axis-x-img-pilot` (25,600 images: train 18,167, val 933, test 6,500) | R0 | **done** 2026-10-29: run `20261029-025350-D2p-collect-w0` |
-| D2 | Pretraining images: RGB across training objects, hand configurations, contacts and camera viewpoints, plus held-out objects for probes only | `datasets/axis-<ax>-img-v1` and its teacher feature caches | D1 checks, object split | not started |
-| D3 | Paired policy data, with P0 driving: RGB (view A, plus view B for P3b), point cloud, tactile, robot observations, P0's actions and PointNet features | `datasets/axis-<ax>-paired-v1` | P0, D1 checks | not started |
+| R1 | Privileged teacher RL, x axis, all 16 shapes | `pretrained/privteacher-axis-x-v1` | R0 | not started |
+| D0 | P0's demonstrations: R1 rollouts on the training objects with `multi-modality-plus` point clouds (upstream `collect`) | `datasets/axis-x-demo-v1` | R1, object-selection patch | not started |
+| D1 | Recorder pilot: 224 × 224 RGB from the fixed view, synchronized with the point cloud, tactile, robot state and actions; measures throughput and bytes per step | `datasets/axis-x-pilot` | `dml.sim` recorder, camera patch; R1 drives until P0 exists | not started |
+| D2p | Pilot of D2: the R0 smoke teacher drives 256 envs; one camera per env at a random viewpoint (224 × 224) every 8 steps; split `c-pilot` | `datasets/axis-x-img-pilot` (25,600 images: train 18,167, val 933, test 6,500) | R0 | **done** 2026-10-29: run `20261029-025350-D2p-collect-w0` |
+| D2 | Pretraining images: RGB across training objects, hand configurations, contacts and camera viewpoints, plus held-out objects for probes only | `datasets/axis-x-img-v1` and its teacher feature caches | D1 checks | not started |
+| D3 | Paired policy data, with P0 driving: RGB (view A, plus view B for P3b), point cloud, tactile, robot observations, P0's actions and PointNet features | `datasets/axis-x-paired-v1` | P0, D1 checks | not started |
 
 ## Visual pretraining (proposal §3.1, §4.1)
 
@@ -51,7 +53,7 @@ strongest configuration.
 
 | ID | What | Varies | Inputs | Outputs | Status |
 | --- | --- | --- | --- | --- | --- |
-| P0 | Depth-and-tactile PointNet reference: the upstream `multi-modality-plus` student, trained with the upstream BC trainer | — | D0 | `pretrained/depthref-axis-<ax>-v1`, eval metrics | not started |
+| P0 | Depth-and-tactile PointNet reference: the upstream `multi-modality-plus` student, trained with the upstream BC trainer | — | D0 | `pretrained/depthref-axis-x-v1`, eval metrics | not started |
 | P1 | RGB action imitation (BC on P0's actions) | encoder: V0–V4 | D3, encoder | eval metrics | not started |
 | P2 | RGB action imitation plus matching P0's 256-d PointNet feature with the fused vector | encoder: V0–V4 | D3, encoder | eval metrics | not started |
 | P3a | RGB without tactile input | strongest P1/P2 configuration | D3, encoder | eval metrics | not started |
