@@ -405,7 +405,7 @@ directly, because `gpu-dev` is a normal SSH host.
 | Symptom | What to do |
 | --- | --- |
 | `offer N is not available` | Someone else rented it. Run `gpu list` again and pick another. |
-| `gpu start` hangs or fails | The GPU was taken while stopped. Wait, or `gpu destroy` and `gpu launch` a new one. |
+| `gpu start` hangs or fails | The GPU was taken while stopped (`vastai start instance <ID>` says "Required resources are currently unavailable, state change queued"). Vast then starts the instance by itself whenever the GPU frees up, possibly hours later and unwatched, so cancel that with `vastai stop instance <ID>`. Then wait and retry, or `gpu launch` another instance. |
 | Run ended unexpectedly | Check `train ls`, `metadata/exit.json` and the end of `logs/train.log`; the traceback is there. |
 | `import isaacgym` fails, or tools seem old | `gpu init <alias>` re-pushes tools and the key and reruns Isaac Gym setup (safe to repeat). |
 | Something looks wrong with the GPU or GCS | `gpu ssh <alias> gpu-check` |
