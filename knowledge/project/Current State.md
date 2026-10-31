@@ -29,8 +29,10 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 - **`dev` is stopped** (2026-10-31; disk kept, storage still billed). `gpu start dev` brings it back with
   its caches.
   - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
-    agent's local watcher, which was to stop it, ended with the agent session. A run that must stop the
-    instance when it ends needs a watcher that outlives the session, or a person who checks.
+    agent's local watcher, which was to stop it, ended with the agent session. Fixed 2026-10-31:
+    `queue --stop-instance` (`infra/remote/bin/queue`) runs jobs one after another and then stops the
+    instance from the instance itself; tested on `dev` (`infra/docs/VALIDATION.md`). Use it for any
+    unattended run.
 - **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
   installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
   Not yet tried: resuming a W&B run, and upstream training with the W&B flags

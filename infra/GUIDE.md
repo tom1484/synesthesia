@@ -52,7 +52,7 @@ Three rules hold everything together:
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
 | W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` |
 | Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-31 (disk kept and billed; `gpu start dev`) |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2` | uploaded |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop` | uploaded |
 
 Check live state at any time:
 
@@ -186,6 +186,33 @@ gpu tunnel dev 6006                   # then open http://localhost:6006 (Ctrl-C 
 Or in the browser, without a tunnel: with a W&B key installed, runs also log to wandb.ai
 (see [Training curves on W&B](#training-curves-on-wb)).
 
+#### Several runs in a row, then stop
+
+`queue` runs jobs one after another, each through `train`, and can stop the
+instance itself when the last one is done. Nothing has to watch from your Mac:
+
+```bash
+cat > /workspace/runtime/v5-seeds.jobs <<'EOF'
+# run name, then the command, as for train --name NAME -- CMD
+V5-enc-vitt-s1 python -m dml.stages.train_encoder exp=V5 seed=1
+V5-enc-vitt-s2 python -m dml.stages.train_encoder exp=V5 seed=2
+EOF
+queue --name v5-seeds --ckpt-auto 600 --stop-instance /workspace/runtime/v5-seeds.jobs
+queue ls                              # queues: running / done / died, with run ids and exit codes
+queue attach                          # watch the latest queue; detach with Ctrl-b then d
+```
+
+- When a job ends, the queue uploads it once more, then starts the next. A failed
+  job doesn't stop the queue.
+- **`--stop-instance`** stops the instance (disk kept, like `gpu stop`) after
+  the last upload, whatever the exit codes.
+  - It uses the API key Vast gives every instance, so it works on Vast only.
+  - It checks that key before the first job starts.
+  - It doesn't stop while a run outside the queue is still training; the log says so.
+  - For a single run, queue one job.
+- Everything is recorded in `/workspace/runtime/queues/<NAME>/`: `log`; `runs.tsv`
+  (run ID, exit code, upload result); `stop` (when the stop was requested, or why not).
+
 ### 4. Get results
 
 Checkpoints are in GCS once `ckpt status` shows `ok` with nothing left for
@@ -237,6 +264,9 @@ The epoch counter continues from the checkpoint, so `MAX_ITERATIONS` is the
 
 - **`gpu stop`:** while stopped, someone else can rent that GPU, and then
   `gpu start` fails until it frees up. Stopping is good for short breaks.
+- **Stopping when training ends:** start the runs with `queue --stop-instance`
+  (see [Several runs in a row, then stop](#several-runs-in-a-row-then-stop)). A
+  watcher on your Mac ends when the Mac sleeps or the session closes.
 - **`gpu destroy`:** you type the alias to confirm. Use it when you're done;
   everything worth keeping is in git and GCS.
 
@@ -393,6 +423,11 @@ directly, because `gpu-dev` is a normal SSH host.
   object like the axis task, so the contact fix applies to it too.
 - **Vast hosts are run by third parties.** Treat anything on an instance as
   readable by the host. That's why the GCS key there can only access one bucket.
+  - Vast itself also puts an API key in every instance (`CONTAINER_API_KEY` in
+    the main process, and `/root/.vast_api_key`). `queue --stop-instance` uses it.
+  - Your account key never goes to an instance.
+  - Vast doesn't document what the per-instance key may do. So far it has only been used to read
+    and stop its own instance.
 
 ## Changing the environment
 

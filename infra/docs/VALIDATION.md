@@ -226,9 +226,34 @@ Checked on the Mac first, then online on `dev`.
 - [ ] Rerunning a `train_encoder` run in the same checkpoint directory continues the same W&B run.
 - [ ] Upstream `train.py` with `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}`.
 
+## Queue and self-stop (2026-10-31, on `dev`)
+
+- [x] Vast passes `CONTAINER_ID` and `CONTAINER_API_KEY` only to the container's main process
+      (`/proc/1/environ`). SSH and tmux shells don't have them, and this image doesn't copy them to
+      `/etc/environment`. Vast also writes the same key to `/root/.vast_api_key` at boot. It is not
+      the account key (hashes compared, neither printed).
+- [x] `vastai stop instance` sends `PUT /api/v0/instances/<id>/` with `{"state": "stopped"}` and a Bearer
+      key (`--explain`, vastai 1.9.1). With the per-instance key, `GET /api/v0/instances/<id>/`
+      returns 200.
+- [x] A job file with a run name but no command is refused before anything starts.
+- [x] Queue `qtest-a` (`--ckpt-auto 60 --stop-instance`), while a separate `train` run
+      (`queuetest-outside`, `sleep 240`) was active:
+  - Job 1 (`20261031-205315-queuetest-ok`) received `"two words"` as one argument and `{RUN_ID}`
+    replaced; exit 0, uploaded.
+  - Job 2 (`20261031-205344-queuetest-fail`) exited 3 and was uploaded; the queue went on.
+  - The stop was skipped, naming the outside run in `stop` and in the log. `queue ls` shows `done`
+    with each run's exit code.
+- [x] Queue `qtest-b` (one job, `--stop-instance`, nothing else running), started 20:57:17:
+  - The job (`20261031-205717-queuetest-stop`) was uploaded with its log and `exit.json`.
+  - Vast showed the instance as stopping at about 20:58:23 and `exited` at 20:58:54, with no command
+    from the Mac. `gpu status` shows `exited`.
+- [ ] Not exercised: a failing stop request (5 attempts, 60 s apart, `stop` says `failed`), and
+      `--stop-instance` off Vast (refused at start when there is no `CONTAINER_ID`).
+
 ## Pending
 
 - [ ] SkyPilot backend (blocked on SkyPilot/vastai-sdk compatibility)
 - [x] Push the image with the feature-extraction environment and the W&B tools (2026-10-29)
 - [x] W&B online check (2026-10-30). Still open: resuming a W&B run, and the upstream `train.py` flags
+- [x] The instance stops itself after queued runs: `queue --stop-instance` (2026-10-31)
 - [x] Axis-task fix: padded to 49 contact slots (`knowledge/decisions/0003 Pad axis contact slots to 49.md`)

@@ -24,6 +24,10 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 - Commands run in tmux with `PYTHONUNBUFFERED=1` and `WANDB_DIR=$MLINFRA_OUT_DIR`.
 - `metadata/` records the command, GPU, image digest, git commit and dirty flag at the last sync, a
   source tarball, and the exit code.
+- `queue [--ckpt-auto SECS] [--stop-instance] JOBFILE` runs a file of `NAME CMD …` lines through
+  `train`, one after another, and pushes each run when it ends. With `--stop-instance` it then stops
+  the instance through Vast's per-instance API key (Vast only). Record:
+  `/workspace/runtime/queues/<NAME>/`.
 
 ## `ckpt` / `data`
 

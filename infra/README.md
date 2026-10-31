@@ -59,6 +59,9 @@ instances, and the other way round.
 ```bash
 train --name baoding --ckpt-auto 300 -- infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}
 train ls | train attach [RUN] | train stop [RUN]
+queue [--name N] [--ckpt-auto SECS] [--stop-instance] JOBFILE   # jobs one after another, each
+                                # uploaded when it ends; then optionally stop this instance (Vast)
+queue ls | queue attach [NAME]
 ckpt push [RUN]                 # upload now (default: latest run)
 ckpt auto RUN --interval 300    # periodic upload; final upload when the run ends
 ckpt auto RUN --stop
@@ -82,7 +85,7 @@ Layout on every instance:
 /workspace/pretrained    model cache         <- gs://B/P/pretrained/
 /workspace/checkpoints   per-run checkpoints -> gs://B/P/experiments/RUN/checkpoints/
 /workspace/outputs       per-run logs, metadata, artifacts -> gs://B/P/experiments/RUN/...
-/workspace/runtime       instance state: instance.env, secrets/, sync/, status/
+/workspace/runtime       instance state: instance.env, secrets/, sync/, status/, queues/
 ```
 
 Resume on a fresh instance: `ckpt pull RUN`, then
@@ -123,6 +126,7 @@ run `git fetch gpu-dev` locally and merge or cherry-pick `gpu-dev/main`. Run
 | Your gcloud login | `~/.config/gcloud` | no (SkyPilot is limited to `allowed_clouds: [vast]`) |
 | W&B (optional) | `wandb.key_file`, for example `~/.config/mlinfra/wandb-key` | yes, `/workspace/runtime/secrets/wandb-key` and the `api.wandb.ai` entry of `/root/.netrc` (both mode 600) |
 | GitHub | `gh` login, local only | no (the image is public, so no pull credentials) |
+| Vast per-instance key | created by Vast for each instance; not your account key (checked 2026-10-31) | yes, by Vast: `CONTAINER_API_KEY` in the container's main process and `/root/.vast_api_key`. `queue --stop-instance` uses it to stop the instance |
 
 Vast hosts are run by third parties. Anyone with root on a host can read
 files in its containers. So: the GCS key can only reach one bucket. Rotate it

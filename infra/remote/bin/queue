@@ -1,0 +1,176 @@
+#!/usr/bin/env bash
+# Run training jobs one after another in a detached tmux session, then
+# optionally stop this instance.
+#
+#   queue [--name NAME] [--ckpt-auto SECS] [--stop-instance] JOBFILE
+#   queue ls                 list queues and their state
+#   queue attach [NAME]      attach to a queue's tmux session (default: latest)
+#
+# JOBFILE has one job per line: a run name, then its command, as `train --name
+# NAME -- CMD` takes them. Lines are split into words like a shell does, without
+# expanding anything; blank lines and lines starting with # are skipped. The file
+# is copied when the queue starts, so later edits don't change the queue.
+#
+# Each job runs through `train --no-attach`. When it ends, the queue stops its
+# periodic upload, pushes the run once more, and starts the next job; a failed
+# job doesn't stop the queue. Log, run ids, exit codes and upload results are in
+# /workspace/runtime/queues/NAME/.
+#
+# --stop-instance stops this instance (the disk is kept) after the last upload,
+# whatever the jobs' exit codes. It uses the per-instance API key Vast puts in
+# every container, so it works on Vast only; the key is checked before the
+# first job starts. The stop is skipped, and logged, while a training run that
+# isn't part of the queue is still active.
+#
+# Example (two seeds, then stop):
+#   printf '%s\n' 'V5-enc-vitt-s1 python -m dml.stages.train_encoder exp=V5 seed=1' \
+#                 'V5-enc-vitt-s2 python -m dml.stages.train_encoder exp=V5 seed=2' > /workspace/runtime/v5.jobs
+#   queue --name v5-seeds --ckpt-auto 600 --stop-instance /workspace/runtime/v5.jobs
+. /opt/mlinfra/lib/common.sh
+
+QUEUES=$RUNTIME/queues
+session_of() { echo "queue-$1"; }
+queue_active() {
+  [ "$(tmux list-panes -t "=$(session_of "$1")" -F '#{pane_dead}' 2>/dev/null | head -n1)" = 0 ]
+}
+
+job_lines() { grep -v -E '^[[:space:]]*(#|$)' "$1" || true; }
+# A job line's words, NUL-terminated (shell-like split, no expansion).
+split_words() {
+  python -c 'import shlex, sys; sys.stdout.write("".join(w + "\0" for w in shlex.split(sys.argv[1])))' "$1"
+}
+
+# Vast passes CONTAINER_ID and CONTAINER_API_KEY to the container's main process
+# only; SSH and tmux shells don't inherit them, so read them from PID 1. Vast
+# also writes the key to /root/.vast_api_key.
+vast_var() { tr '\0' '\n' < /proc/1/environ 2>/dev/null | sed -n "s/^$1=//p" || true; }
+vast_api() {  # METHOD PATH [JSON]: prints the HTTP status, 000 when there is no answer
+  local key; key=$(vast_var CONTAINER_API_KEY)
+  [ -n "$key" ] || key=$(tr -d '[:space:]' < /root/.vast_api_key 2>/dev/null || true)
+  local -a body=()
+  [ -z "${3:-}" ] || body=(-H 'Content-Type: application/json' -d "$3")
+  # The key goes in through a file descriptor, not argv, so `ps` doesn't show it.
+  curl -sS -o /dev/null -w '%{http_code}' --max-time 30 -X "$1" "${body[@]}" \
+    -H @<(printf 'Authorization: Bearer %s\n' "$key") \
+    "https://console.vast.ai/api/v0/$2" 2>/dev/null || echo 000
+}
+
+stop_instance() {  # queue dir
+  local dir=$1 id others="" r code i
+  for r in $(tmux list-sessions -F '#{session_name}' 2>/dev/null | sed -n 's/^train-//p' || true); do
+    if run_active "$r"; then others="$others $r"; fi
+  done
+  if [ -n "$others" ]; then
+    echo "skipped $(date -u +%FT%TZ): runs still active:$others" > "$dir/stop"
+    log "not stopping the instance: runs outside the queue are still active:$others"
+    return 0
+  fi
+  id=$(vast_var CONTAINER_ID)
+  for i in 1 2 3 4 5; do
+    code=$(vast_api PUT "instances/$id/" '{"state": "stopped"}')
+    if [[ "$code" == 2?? ]]; then
+      echo "requested $(date -u +%FT%TZ)" > "$dir/stop"
+      log "stopping instance $id (disk kept; gpu start to bring it back)"
+      return 0
+    fi
+    log "stop request failed (HTTP $code), attempt $i of 5"
+    [ $i = 5 ] || sleep 60
+  done
+  echo "failed $(date -u +%FT%TZ): HTTP $code" > "$dir/stop"
+  log "COULD NOT STOP the instance; it keeps running and billing"
+  return 1
+}
+
+run_queue() {  # queue dir; runs inside the queue's tmux session
+  local dir=$1 line id code upload n=0
+  local -a lines words
+  . "$dir/options"
+  mapfile -t lines < <(job_lines "$dir/jobs")
+  for line in "${lines[@]}"; do
+    n=$((n + 1))
+    mapfile -d '' -t words < <(split_words "$line")
+    log "job $n of ${#lines[@]}: ${words[0]}"
+    if ! id=$(/opt/mlinfra/bin/train --name "${words[0]}" ${AUTO:+--ckpt-auto "$AUTO"} --no-attach -- "${words[@]:1}"); then
+      printf '%s\t%s\t%s\n' "${words[0]}" - "not started" >> "$dir/runs.tsv"
+      log "job ${words[0]}: train did not start"
+      continue
+    fi
+    while run_active "$id"; do sleep 30; done
+    code=$(python -c 'import json, sys; print(json.load(open(sys.argv[1]))["exit_code"])' \
+             "$OUT_ROOT/$id/metadata/exit.json" 2>/dev/null || echo "?")
+    [ -z "$AUTO" ] || /opt/mlinfra/bin/ckpt auto "$id" --stop || true
+    upload=ok; /opt/mlinfra/bin/ckpt push "$id" || upload=failed
+    printf '%s\t%s\t%s\n' "$id" "$code" "$upload" >> "$dir/runs.tsv"
+    log "job $id: exit $code, upload $upload"
+  done
+  date -u +%FT%TZ > "$dir/done"
+  log "queue done"
+  [ "$STOP" = 0 ] || stop_instance "$dir"
+}
+
+case "${1:-}" in
+  ls)
+    printf '%-24s %-8s %s\n' QUEUE STATE RUNS
+    for d in $(ls -1td "$QUEUES"/*/ 2>/dev/null || true); do
+      d=${d%/}; name=${d##*/}; state=died
+      if queue_active "$name"; then state=running; elif [ -f "$d/done" ]; then state=done; fi
+      printf '%-24s %-8s %s\n' "$name" "$state" "$(cut -f1,2 "$d/runs.tsv" 2>/dev/null | tr '\t\n' ': ')"
+    done
+    exit 0 ;;
+  attach)
+    name=${2:-$(ls -1t "$QUEUES" 2>/dev/null | head -n1)}
+    [ -n "$name" ] || die "no queues in $QUEUES"
+    exec tmux attach -t "=$(session_of "$name")" ;;
+  _run)
+    run_queue "$2"
+    exit ;;
+esac
+
+NAME=$(date -u +%Y%m%d-%H%M%S)
+AUTO=""
+STOP=0
+while [ $# -gt 0 ]; do
+  case "$1" in
+    --name) NAME=$2; shift 2 ;;
+    --ckpt-auto) AUTO=$2; shift 2 ;;
+    --stop-instance) STOP=1; shift ;;
+    -h|--help) sed -n '2,28p' "$0"; exit 0 ;;
+    -*) die "unknown option $1" ;;
+    *) break ;;
+  esac
+done
+[ $# = 1 ] || die "Usage: queue [--name NAME] [--ckpt-auto SECS] [--stop-instance] JOBFILE"
+JOBFILE=$1
+[ -f "$JOBFILE" ] || die "no job file $JOBFILE"
+[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "--name may only contain letters, digits, '.', '_' and '-'"
+[ -z "$AUTO" ] || [[ "$AUTO" =~ ^[0-9]+$ ]] || die "--ckpt-auto takes whole seconds"
+
+# Check every job before starting any.
+njobs=0
+while IFS= read -r line; do
+  mapfile -d '' -t words < <(split_words "$line")   # a split error shows up as an empty line
+  [ ${#words[@]} -ge 2 ] || die "job line needs a run name and a command: $line"
+  [[ "${words[0]}" =~ ^[A-Za-z0-9._-]+$ ]] || die "run name may only contain letters, digits, '.', '_' and '-': ${words[0]}"
+  njobs=$((njobs + 1))
+done < <(job_lines "$JOBFILE")
+[ $njobs -gt 0 ] || die "no jobs in $JOBFILE"
+
+if [ $STOP = 1 ]; then
+  id=$(vast_var CONTAINER_ID)
+  [ -n "$id" ] || die "--stop-instance works on Vast only, and this container has no CONTAINER_ID"
+  code=$(vast_api GET "instances/$id/")
+  [ "$code" = 200 ] || die "--stop-instance: Vast refused this instance's API key (HTTP $code)"
+fi
+
+dir=$QUEUES/$NAME
+[ ! -e "$dir" ] || die "queue $NAME already exists ($dir)"
+mkdir -p "$dir"
+cp "$JOBFILE" "$dir/jobs"
+printf 'AUTO=%q\nSTOP=%q\n' "$AUTO" "$STOP" > "$dir/options"
+tmux new-session -d -s "$(session_of "$NAME")" -x 220 -y 50 \
+  "bash -c $(printf '%q' "/opt/mlinfra/bin/queue _run $(printf '%q' "$dir") 2>&1 | tee -a $(printf '%q' "$dir/log")")" \; \
+  set-window-option -t "$(session_of "$NAME")" remain-on-exit on
+log "started queue $NAME with $njobs job(s) in tmux session $(session_of "$NAME")"
+log "  log: $dir/log"
+[ $STOP = 0 ] || log "  the instance stops when the queue is done"
+echo "$NAME"
