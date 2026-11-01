@@ -37,15 +37,19 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
   - The patch leaves the simulation identical: `dml/sim/check_resets.py` compares it with upstream's
     code from the same state (PASS, `20261101-051242-R1-check-resets`).
   - The GPU now sets the pace, so pick a 3090 or faster with a fast CPU; `gpu list` shows CPU models.
-  - Waiting on the user: start the full R1 run (about 1.5 days, about $8.40 on `r1b`).
-- **`r1b` is stopped** (2026-11-01, by its own queue; RTX 3090 + i7-13700K, Colorado, $0.258/hr,
-  Vast ID 58616953). `r1` (Vast ID 58591029) is stopped too, and its GPU was rented by someone else
-  on 2026-11-01. Three instances are now registered, one over `limits.max_instances` (2): `r1b` was
-  launched with `-y`. Destroying `r1` and `dev` is the user's call.
-- **`dev` is stopped** (2026-10-31; disk kept, storage still billed). Its RTX 3060 was rented by someone
-  else while stopped: `gpu start dev` got "Required resources are currently unavailable, state change
-  queued". The queued start was cancelled (`vastai stop instance`) so `dev` can't come up unwatched.
-  `gpu start dev` brings it back, with its caches, once the GPU is free.
+- **R1 full run: running** (started 2026-11-01 17:13Z on `r1b`, run `20261101-171330-R1-full`,
+  queue `r1-full`, commit `4bb3074`; W&B
+  https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/buh4poft).
+  - Upstream's settings (`scripts/teacher_axis.sh`, 20,100 epochs) with the reset patch. Expected
+    about 32.5 h (ends around 2026-11-03 02:00Z), about $8.40.
+  - `queue --ckpt-auto 600 --stop-instance`: uploads to GCS every 10 minutes, stops `r1b` when done.
+  - rl_games keeps the best-reward checkpoint at `nn/x-axis*.pth` (overwritten on each new best)
+    and a `last_*_ep_<N>_rew_<R>.pth` every 100 epochs that isn't a best.
+  - To end early once the reward plateaus: `train stop 20261101-171330-R1-full` on `r1b`. The queue
+    then uploads and stops the instance.
+- **`r1b` is the only instance** (RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953;
+  running R1). `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had
+  been rented by others, and their runs and the datasets are in GCS.
   - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
     agent's local watcher, which was to stop it, ended with the agent session. Fixed 2026-10-31:
     `queue --stop-instance` (`infra/remote/bin/queue`) runs jobs one after another and then stops the
@@ -53,12 +57,11 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     unattended run.
 - **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
   installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
-  Not yet tried: resuming a W&B run, and upstream training with the W&B flags
-  ([[architecture/modules/Infra Contract]], W&B).
+  Upstream training logs to W&B with `wandb_project=dml-final wandb_name={RUN_ID}` (R1, 2026-11-01).
+  Not yet tried: resuming a W&B run ([[architecture/modules/Infra Contract]], W&B).
 - **Image pushed** (2026-10-29): `py38-cu121-8a9790f078a1`, with the Python 3.11 feature-extraction
-  environment, is pinned in `infra/docker/IMAGE`; new instances get it. `dev` runs the previous image
-  with the same environment installed by hand. Pushes run from the user's terminal: the agent's
-  session can't read the Docker login from the macOS keychain.
+  environment, is pinned in `infra/docker/IMAGE`; new instances get it. Pushes run from the user's
+  terminal: the agent's session can't read the Docker login from the macOS keychain.
 - The proposal was revised on 2026-10-28; experiment IDs were reassigned
   ([[decisions/0004 Plan follows the revised proposal]]).
 
@@ -98,8 +101,8 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. Train R1 (x axis, all 16 shapes, upstream's settings, with the reset patch) on `r1b` or another
-   fast-CPU 3090; see the plan in [[experiments/R1 Privileged teacher]].
+1. R1 is training on `r1b` (see above). Check the W&B reward curve; when it ends, pull the best
+   checkpoint from GCS and record the result in [[experiments/R1 Privileged teacher]].
 2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.

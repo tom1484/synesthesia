@@ -91,3 +91,16 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
 2. Upstream's settings via `scripts/teacher_axis.sh` (W&B on), under `queue --ckpt-auto 600
    --stop-instance`.
 3. Keep the best checkpoint as the reward plateaus, instead of always running 20,100 epochs.
+
+## Full run (started 2026-11-01)
+
+- Run `20261101-171330-R1-full` on `r1b`, commit `4bb3074` (reset patch included), queue `r1-full`
+  with `--ckpt-auto 600 --stop-instance`. Started 17:13Z; at about 22.5k env-steps/s the 20,100
+  epochs take about 32.5 h.
+- Job line: `bash scripts/teacher_axis.sh 0 ++train.params.config.train_dir={CKPT_DIR}
+  wandb_project=dml-final wandb_name={RUN_ID}`.
+- W&B: https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/buh4poft
+- Checkpoints: `checkpoints/<RUN>/x-axis/x-axisS1.0_C0.0_M0.0<time>/nn/` in the run's GCS folder.
+  The best-reward one is `x-axis*.pth` (overwritten on each new best, from epoch 100).
+- First epochs: 20–27k fps, 7.7 GB, GPU 95% busy.
+- Result: pending.
