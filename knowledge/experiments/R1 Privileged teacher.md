@@ -102,5 +102,7 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
 - W&B: https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/buh4poft
 - Checkpoints: `checkpoints/<RUN>/x-axis/x-axisS1.0_C0.0_M0.0<time>/nn/` in the run's GCS folder.
   The best-reward one is `x-axis*.pth` (overwritten on each new best, from epoch 100).
-- First epochs: 20–27k fps, 7.7 GB, GPU 95% busy.
+- First epochs: 20–27k fps, 7.7 GB, GPU 95% busy. Epoch 198 at 17:33:53Z: 6.2 s per epoch with
+  PPO updates included, so about 34.5 h for 20,100 epochs. Best reward 47.8 by then.
+- The first checkpoint (`x-axis.pth`, 7.1 MB) reached GCS in the 17:33Z upload.
 - Result: pending.

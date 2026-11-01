@@ -40,8 +40,9 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 - **R1 full run: running** (started 2026-11-01 17:13Z on `r1b`, run `20261101-171330-R1-full`,
   queue `r1-full`, commit `4bb3074`; W&B
   https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/buh4poft).
-  - Upstream's settings (`scripts/teacher_axis.sh`, 20,100 epochs) with the reset patch. Expected
-    about 32.5 h (ends around 2026-11-03 02:00Z), about $8.40.
+  - Upstream's settings (`scripts/teacher_axis.sh`, 20,100 epochs) with the reset patch. The first
+    198 epochs took 20 minutes (6.2 s each), so about 34.5 h in all (ends around 2026-11-03 03:45Z),
+    about $8.90.
   - `queue --ckpt-auto 600 --stop-instance`: uploads to GCS every 10 minutes, stops `r1b` when done.
   - rl_games keeps the best-reward checkpoint at `nn/x-axis*.pth` (overwritten on each new best)
     and a `last_*_ep_<N>_rew_<R>.pth` every 100 epochs that isn't a best.
