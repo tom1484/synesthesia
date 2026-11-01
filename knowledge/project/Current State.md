@@ -27,10 +27,14 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     final val main 0.2839 ± 0.0005 over seeds 0–2, test 0.2866 ± 0.0005; the test–val gap (0.0027)
     holds in every seed; best epochs 65, 81, 67 are noise. Recipe differences under about 0.002 on
     this loss need more than one seed each.
-- **R1 cost estimate: in progress** (2026-10-31). `dev`'s GPU was unavailable, so the user chose to rent an
-  RTX 3090 (24 GB, about $0.22/hr) as instance `r1`. Plan: time the x-axis teacher with upstream's
-  settings at 4096 and 8192 envs through `queue --stop-instance`, then extrapolate to upstream's 20,100
-  epochs (8192 envs × 16 steps each, about 2.6 billion env-steps).
+- **R1 cost estimate: done** (2026-11-01, [[experiments/R1 Privileged teacher]]). On a rented RTX 3090
+  (instance `r1`, now stopped by its own queue), upstream's settings run at 6,235 env-steps/s with
+  8192 envs and 8.4 GB of GPU memory. Upstream's full budget (2.63 B steps) would take about 117 h,
+  about $25.
+  - The GPU was idle about 90% of the time. The likely bottleneck is `reset_idx`'s per-env Python
+    loops, which aren't profiled yet. Throughput rose as episodes lengthened, so 117 h is probably high.
+  - 8192 envs fit in 12 GB, so a 3060 may be as fast at 40% of the price.
+  - Waiting on the user: profile and vectorize the resets first, or start R1 as is.
 - **`dev` is stopped** (2026-10-31; disk kept, storage still billed). Its RTX 3060 was rented by someone
   else while stopped: `gpu start dev` got "Required resources are currently unavailable, state change
   queued". The queued start was cancelled (`vastai stop instance`) so `dev` can't come up unwatched.
@@ -87,8 +91,8 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. Finish the R1 cost estimate, then train R1 (x axis, all 16 shapes). The smoke run gives the baseline:
-   about 1,500 env-steps/s at 512 envs on an RTX 3060. Upstream uses 8192 envs.
+1. Train R1 (x axis, all 16 shapes, upstream's settings). Possibly first profile it and vectorize
+   `reset_idx`; see the options in [[experiments/R1 Privileged teacher]].
 2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.

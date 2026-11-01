@@ -247,6 +247,12 @@ Checked on the Mac first, then online on `dev`.
   - The job (`20261031-205717-queuetest-stop`) was uploaded with its log and `exit.json`.
   - Vast showed the instance as stopping at about 20:58:23 and `exited` at 20:58:54, with no command
     from the Mac. `gpu status` shows `exited`.
+- [x] Again on a new instance, `r1` (RTX 3090, 2026-10-31): queue `r1-cost` ran two R1 timing jobs
+      (`20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192`; 28 min in all, both exit 0,
+      both uploaded), then stopped the instance by itself at 00:17:53Z.
+- [x] **The pinned image on a fresh instance** (`r1`, `py38-cu121-8a9790f078a1`): `gpu launch` pulled
+      it, installed Isaac Gym from GCS and synced the code. `gpu-check` passed: headless PhysX on the
+      GPU, Vulkan, GCS reachable, W&B key accepted.
 - [ ] Not exercised: a failing stop request (5 attempts, 60 s apart, `stop` says `failed`), and
       `--stop-instance` off Vast (refused at start when there is no `CONTAINER_ID`).
 
