@@ -115,5 +115,11 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 - `rl_games/algos_torch/torch_ext.py`: `safe_save` writes `<file>.tmp` and then renames it (infra).
 - `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: `padded_contact_forces()` (`# dml:`), which replaces
   14 `contact_tensor.reshape(-1, 49, 3)` sites ([[decisions/0003 Pad axis contact slots to 49]]).
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: `reset_idx` and `pre_physics_step` without per-env
+  GPU syncs (`# dml:`). The patch copies the reset ids to the host once, writes overrides and initial
+  poses for all resetting envs at once, keeps a per-env object mass copy (`self.object_mass`) instead of
+  reading all masses every step, and reuses the hand's shape properties. The simulation is unchanged:
+  `dml/sim/check_resets.py` checks it against upstream's code. 1.44 times upstream's throughput
+  ([[experiments/R1 Privileged teacher]]).
 
 Planned: the RGB camera rig and object selection ([[plans/Experiment Code Layout]], principle 1).

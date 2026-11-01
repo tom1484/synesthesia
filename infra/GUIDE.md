@@ -45,15 +45,16 @@ Three rules hold everything together:
 | --- | --- | --- |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
 | Config | `infra/config.yaml` (git-ignored) | filled in |
-| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `dev` runs the previous image (`63236f48550d`), with the feature environment installed by hand; `r1` (2026-10-31) is the first instance launched with this one |
+| Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `dev` runs the previous image (`63236f48550d`), with the feature environment installed by hand; `r1` (2026-10-31) is the first instance launched with this one, `r1b` (2026-11-01) the second |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
 | W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` |
 | Instance `dev` | RTX 3060 12 GB, US, $0.087/hr while running | **stopped** 2026-10-31 (disk kept and billed; `gpu start dev`). Its GPU was rented by someone else on 2026-10-31 |
-| Instance `r1` | RTX 3090 24 GB, Hungary, $0.217/hr while running; Vast ID 58591029; launched 2026-10-31 with the pinned image | **stopped** 2026-11-01 by its own queue (disk kept and billed; `gpu start r1`) |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop`; R1 timing `20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192` | uploaded |
+| Instance `r1` | RTX 3090 24 GB with a slow Xeon E5-2683 v4, Hungary, $0.217/hr while running; Vast ID 58591029; launched 2026-10-31 with the pinned image | **stopped** 2026-11-01 by its own queue (disk kept and billed; `gpu start r1`). Its GPU was rented by someone else on 2026-11-01 |
+| Instance `r1b` | RTX 3090 24 GB with an i7-13700K, Colorado, $0.258/hr while running; Vast ID 58616953; launched 2026-11-01 with `-y`, so three instances are registered (one over `limits.max_instances`) | **stopped** 2026-11-01 by its own queue (disk kept and billed; `gpu start r1b`) |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop`; R1 timing `20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192`; R1 profiles and reset patch `20261101-050117-R1-prof-base`, `20261101-050454-R1-time-base`, `20261101-051242-R1-check-resets`, `20261101-051318-R1-prof-patch`, `20261101-051555-R1-time-patch` | uploaded |
 
 Check live state at any time:
 
@@ -75,6 +76,14 @@ gpu launch exp2 --offer 51634232 # or a specific offer from `gpu list`
 `gpu list` shows prices that already include the 60 GB disk. Offers come
 and go within minutes. If you get `offer ... is not available`, run
 `gpu list` again.
+
+Look at the CPU MODEL column too. Isaac Gym runs a lot of Python on one
+CPU core per step, so the host CPU matters as much as the GPU. The same
+RTX 3090 ran the x-axis teacher at 6,235 env-steps/s with a 2016 Xeon
+E5-2683 v4 and 15,627 with an i7-13700K (before the reset patch in
+`knowledge/experiments/R1 Privileged teacher.md`). Prefer recent desktop
+CPUs (Core i7/i9 12th gen or later, Ryzen 5000 or later) over old Xeons
+and EPYCs.
 
 `gpu launch` does the whole setup:
 
@@ -297,9 +306,17 @@ train --name baoding-4k --ckpt-auto 300 -- \
   infra/smoke/teacher_baoding_smoke.sh {CKPT_DIR}
 ```
 
-`MINIBATCH` must divide 16 × `NUM_ENVS`. Only 512 envs (about 3 GB of GPU
-memory) has been tested; the upstream 8192 may not fit a 12 GB card. Extra
-Hydra overrides go after `{CKPT_DIR}`, for example `seed=1`.
+`MINIBATCH` must divide 16 × `NUM_ENVS`. The x-axis teacher at the upstream
+8192 envs peaks at 8.4 GB of GPU memory. Extra Hydra overrides go after
+`{CKPT_DIR}`, for example `seed=1`. `LAUNCHER` puts a command in front of
+`python`, for example a profiler:
+
+```bash
+pip install py-spy==0.4.0   # once per instance; not in the image
+train --name prof -- env NUM_ENVS=8192 MINIBATCH=16384 MAX_ITERATIONS=20 \
+  LAUNCHER='py-spy record --idle --threads --format raw --rate 50 --output {OUT_DIR}/artifacts/pyspy-raw.txt --' \
+  infra/smoke/teacher_axis_smoke.sh {CKPT_DIR}
+```
 
 **X-axis contact fix.** Upstream `scripts/teacher_axis.sh` crashed on its
 first step with `shape '[-1, 49, 3]' is invalid for input of size 73728`.
@@ -406,6 +423,7 @@ directly, because `gpu-dev` is a normal SSH host.
 | Symptom | What to do |
 | --- | --- |
 | `offer N is not available` | Someone else rented it. Run `gpu list` again and pick another. |
+| `gpu launch` times out with `status=loading` | The host is still pulling the image (normally a few minutes). One host stalled for 25 minutes on 2026-11-01. The instance is still registered and billing: `gpu destroy <alias> -y` and launch on another offer. |
 | `gpu start` hangs or fails | The GPU was taken while stopped (`vastai start instance <ID>` says "Required resources are currently unavailable, state change queued"). Vast then starts the instance by itself whenever the GPU frees up, possibly hours later and unwatched, so cancel that with `vastai stop instance <ID>`. Then wait and retry, or `gpu launch` another instance. |
 | Run ended unexpectedly | Check `train ls`, `metadata/exit.json` and the end of `logs/train.log`; the traceback is there. |
 | `import isaacgym` fails, or tools seem old | `gpu init <alias>` re-pushes tools and the key and reruns Isaac Gym setup (safe to repeat). |

@@ -256,14 +256,23 @@ def offer_query(cfg, gpus: list[str], num_gpus: int, max_price: float, disk: int
     return " ".join(q)
 
 
+def cpu_model(o: dict) -> str:
+    """The offer's CPU model, shortened. Isaac Gym training speed depends on it (infra/GUIDE.md)."""
+    name = str(o.get("cpu_name") or "?")
+    for noise in ("®", "™", "(R)", "(TM)", " Processor", " CPU", "AMD ", "Intel ", "Core "):
+        name = name.replace(noise, "")
+    return re.sub(r"\s+", " ", name).strip()[:24]
+
+
 def print_offers(offers: list[dict]):
     print(f"{'OFFER':>10}  {'GPU':<14} {'N':>1} {'VRAM':>5} {'$/HR':>6} {'REL':>5} {'CUDA':>5} "
-          f"{'DRIVER':<11} {'DOWN':>5} {'DISK':>5} {'CPU':>4} {'RAM':>4}  LOCATION")
+          f"{'DRIVER':<11} {'DOWN':>5} {'DISK':>5} {'CPU':>4} {'RAM':>4}  {'CPU MODEL':<24}  LOCATION")
     for o in offers:
         print(f"{o['id']:>10}  {o['gpu_name']:<14} {o['num_gpus']:>1} {round(o['gpu_ram'] / 1024):>4}G "
               f"{o['dph_total']:>6.3f} {o.get('reliability2', 0):>5.3f} {o['cuda_max_good']:>5} "
               f"{str(o.get('driver_version', '')):<11} {int(o['inet_down']):>5} {int(o['disk_space']):>5} "
-              f"{o.get('cpu_cores_effective', 0):>4.0f} {round(o['cpu_ram'] / 1024):>4}  {o.get('geolocation', '')}")
+              f"{o.get('cpu_cores_effective', 0):>4.0f} {round(o['cpu_ram'] / 1024):>4}  {cpu_model(o):<24}  "
+              f"{o.get('geolocation', '')}")
 
 
 # ---------------------------------------------------------------------------- sky

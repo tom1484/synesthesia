@@ -167,7 +167,8 @@ that has `write:packages`, for example
 - `infra/smoke/teacher_baoding_smoke.sh`: new; scaled-down `scripts/teacher_baoding.sh`
   (headless, 512 envs, 50 epochs). This is the validated smoke test.
 - `infra/smoke/teacher_axis_smoke.sh`: new; scaled-down `scripts/teacher_axis.sh`
-  (headless, 512 envs, 50 epochs). Validated after the contact fix.
+  (headless, 512 envs, 50 epochs). Validated after the contact fix. `LAUNCHER`
+  prefixes the `python` command, for example with a profiler.
 - `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: contacts go through
   `padded_contact_forces()`, which zero-pads to the hard-coded 49 bodies per env
   (Baoding's count). Single-object tasks (axis, cross) have 48 and crashed

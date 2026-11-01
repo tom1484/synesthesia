@@ -26,31 +26,68 @@ actually needed.
 
 Both exited 0, and both are in GCS with their `artifacts/gpu.csv`.
 
-- **At the measured rate, upstream's full budget takes about 117 h (4.9 days), about $25 on this
-  3090.** This is probably an overestimate (see the next bullets).
-- **The GPU is not the bottleneck.**
-  - Doubling the envs raised throughput only 9%, and the GPU was idle about 90% of the time.
-  - Environment stepping takes 96% of the wall time and the PPO update 4% (`fps step` against
-    `fps total`).
-- **The likely cost is resets.** `reset_idx` (`isaacgymenvs/tasks/allegro_arm_morb_axis.py`) loops
-  over the resetting envs in Python. For each one it makes about six simulator calls to re-randomize
-  mass and friction. Two more loops index GPU tensors one env at a time; `env_ids` is a GPU tensor, so
-  every one of those operations also waits for the GPU. Early on, objects fall quickly and many envs
-  reset at every step.
-  - Consistent with this, throughput at 8192 envs climbed to about 7,750 steps/s in the last quarter of
-    the run, as the reward rose (episodes get longer, so there are fewer resets).
-  - Not yet confirmed by a profile.
-- **8192 envs fit on a 12 GB card** (8.4 GB peak). If the CPU-side Python sets the speed, an RTX 3060
-  may run R1 about as fast as the 3090, at 40% of the price. Not measured: `dev`'s 3060 was unavailable.
+- At that rate, upstream's full budget takes about 117 h (4.9 days), about $25 on this 3090.
+- The GPU was idle about 90% of the time, and environment stepping took 96% of the wall time
+  (`fps step` against `fps total`).
+- **Correction (2026-11-01):** the cause was mostly `r1`'s host CPU, a 2016 Xeon E5-2683 v4. On a host
+  with a fast CPU the same unpatched code runs 2.5 times as fast (next section). Per-env Python loops
+  in `reset_idx` did cost time, as suspected.
 - **Learning works at full scale:** the best reward rose from 2.1 to 26.4 in 60 epochs. R0 reached 16.5
   in 50 epochs at 512 envs.
 
-## Options before the full run
+## Profile and reset patch (2026-11-01)
 
-1. **Profile one short run** (py-spy or cProfile, about 15 min) to confirm where the time goes.
-2. **Vectorize the per-env loops in `reset_idx`** if the profile confirms them. Batched GPU indexing
-   replaces the element-by-element loops. The randomization stays the same, but the random number
-   stream changes. The per-actor property calls are inherent to the Isaac Gym API, but they can skip
-   the GPU syncs.
-3. **Run on the cheapest card that fits 8192 envs.** Keep the best checkpoint as the reward plateaus,
-   instead of always running 20,100 epochs.
+The user chose to profile and fix the resets before the full run. `r1` and `dev` could not start (both
+GPUs rented by others), so the work ran on a new instance `r1b`: RTX 3090 24 GB with an i7-13700K
+(24 CPUs), Colorado, $0.258/hr. (A first `r1b` in Türkiye never finished pulling the image and was
+destroyed.) All runs use upstream's settings at 8192 envs through `infra/smoke/teacher_axis_smoke.sh`.
+
+| Run | Code | Epochs | Env-steps/s (median, epochs 6+) | Peak GPU memory | Median GPU utilization | Best reward |
+| --- | --- | --- | --- | --- | --- | --- |
+| `20261101-050454-R1-time-base` | upstream (`9236c4a`) | 40 | 15,627 (14,758–17,259) | 8.4 GB | 75% | 0.9 → 20.2 |
+| `20261101-051555-R1-time-patch` | patched (`ea47373`) | 40 | 22,533 (21,437–23,601) | 8.4 GB | 92% | 2.6 → 20.1 |
+
+**Profiles** (`py-spy`, 50 Hz, idle included, 20 epochs; `artifacts/pyspy-raw.txt` of
+`20261101-050117-R1-prof-base` and `20261101-051318-R1-prof-patch`). Shares of the main thread:
+
+| | Upstream | Patched |
+| --- | --- | --- |
+| Physics (`gym.simulate` and `fetch_results`) | 57% | 79% |
+| `reset_idx` | 32% | 8.5% |
+| of which: hand-pose overrides written env by env | 19% | 0 |
+| of which: the per-env property loop (simulator get/set calls) | 9.6% | 7.5% (setting the hand's shape properties is 4.3%) |
+| of which: initial object pose copied env by env | 2.3% | 0 |
+| Every env's object mass read from the simulator each step | 1.8% | 0 |
+| PPO update (actor-critic and central value) | 3.6% | 4.6% |
+
+**The patch** (`ea47373`, marked `# dml:` in `isaacgymenvs/tasks/allegro_arm_morb_axis.py`):
+
+- copies the resetting env ids to the host once;
+- writes each hand-pose override, and the initial object pose, for all resetting envs at once;
+- keeps a per-env copy of the object mass, which `reset_idx` updates, instead of reading all 8192
+  from the simulator every step;
+- reuses the hand's shape properties instead of reading them back right after setting them.
+
+**It changes nothing in the simulation.** `dml/sim/check_resets.py` runs upstream's
+`pre_physics_step` and `reset_idx` and then the patched ones, from the same task state and random
+generator states, on 1024 envs, with 2–50% of the envs resetting. All 85 task tensors, and every
+property `reset_idx` randomizes in the simulator, come out identical, also for `is_test=True`
+(`20261101-051242-R1-check-resets`, PASS). Changing upstream's override value by 1e-6 makes the
+check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
+
+**What it means:**
+
+- **The host CPU matters most.** The same 3090 ran the unpatched code at 6,235 env-steps/s with a
+  2016 Xeon and 15,627 with an i7-13700K. `gpu list` now shows each offer's CPU model.
+- **With the patch, a fast host is GPU-bound** (92% busy), at 22,533 env-steps/s: 1.44 times
+  upstream on the same host. Upstream's full budget takes about **32.5 h, about $8.40** on `r1b`.
+- **A 3060 would now be slower.** The GPU sets the pace, so a cheaper, slower card no longer runs as
+  fast. A faster card (4090) would.
+- **Learning is unchanged:** both 40-epoch runs reached a best reward of about 20.
+
+## Plan for the full run
+
+1. Run on a 3090 (or faster) host with a fast CPU: `r1b`, if its GPU is still free.
+2. Upstream's settings via `scripts/teacher_axis.sh` (W&B on), under `queue --ckpt-auto 600
+   --stop-instance`.
+3. Keep the best checkpoint as the reward plateaus, instead of always running 20,100 epochs.
