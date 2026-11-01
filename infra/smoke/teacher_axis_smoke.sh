@@ -13,8 +13,11 @@ shift
 
 NUM_ENVS=${NUM_ENVS:-512}
 MINIBATCH=${MINIBATCH:-4096}   # must divide horizon_length(16) * NUM_ENVS
+# Optional command prefix, split on spaces, e.g. a profiler:
+#   LAUNCHER="py-spy record --idle --format raw -o prof.txt --"
+LAUNCHER=${LAUNCHER:-}
 
-exec python ./isaacgymenvs/train.py headless=True \
+exec $LAUNCHER python ./isaacgymenvs/train.py headless=True \
   task.env.objSet=C task=AllegroArmMOAR task.env.axis=x \
   task.env.numEnvs=$NUM_ENVS train.params.config.minibatch_size=$MINIBATCH \
   train.params.config.central_value_config.minibatch_size=$MINIBATCH \
