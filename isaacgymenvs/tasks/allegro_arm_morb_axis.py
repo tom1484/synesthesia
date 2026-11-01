@@ -91,6 +91,7 @@ class AllegroArmMOAR(VecTask):
         self.reset_dof_vel_noise = self.cfg["env"]["resetDofVelRandomInterval"]
 
         self.force_scale = self.cfg["env"].get("forceScale", 0.0)
+        self.object_mass = None  # dml: per-env object mass, see pre_physics_step
         self.force_prob_range = self.cfg["env"].get("forceProbRange", [0.001, 0.1])
         self.random_force_prob_scalar = self.cfg["env"].get("forceProbScalar", 0.25)
         self.force_decay = self.cfg["env"].get("forceDecay", 0.99)
@@ -1693,7 +1694,10 @@ class AllegroArmMOAR(VecTask):
         if self.randomize:
             self.apply_randomizations(self.randomization_params)
 
-        for env_id in env_ids:
+        # dml: env_ids is a CUDA tensor. Indexing the per-env lists below with its elements
+        # copied each one to the host and waited for the GPU, so copy the ids once.
+        object_mass = []
+        for env_id in env_ids.tolist():
             env = self.envs[env_id]
             handle = self.gym.find_actor_handle(env, 'object')
             prop = self.gym.get_actor_rigid_body_properties(env, handle)
@@ -1704,6 +1708,8 @@ class AllegroArmMOAR(VecTask):
                 for p in prop:
                     p.mass = np.random.uniform(self.randomize_mass_lower, self.randomize_mass_upper)
             self.gym.set_actor_rigid_body_properties(env, handle, prop)
+            # dml: the mass pre_physics_step reads, as the simulator now reports it
+            object_mass.append(self.gym.get_actor_rigid_body_properties(env, handle)[0].mass)
 
             if not is_test:
                 rand_friction = np.random.uniform(self.randomize_friction_lower, self.randomize_friction_upper)
@@ -1712,7 +1718,8 @@ class AllegroArmMOAR(VecTask):
                     p.friction = rand_friction
                 self.gym.set_actor_rigid_shape_properties(self.envs[env_id], self.arm_hands[env_id], hand_props)
 
-                object_props = self.gym.get_actor_rigid_shape_properties(self.envs[env_id], self.arm_hands[env_id])
+                # dml: upstream re-read the hand's shape properties here, unchanged since the set above
+                object_props = hand_props
                 for p in object_props:
                     p.friction = rand_friction
 
@@ -1728,7 +1735,8 @@ class AllegroArmMOAR(VecTask):
                     p.friction = rand_friction
                 self.gym.set_actor_rigid_shape_properties(self.envs[env_id], self.arm_hands[env_id], hand_props)
 
-                object_props = self.gym.get_actor_rigid_shape_properties(self.envs[env_id], self.arm_hands[env_id])
+                # dml: upstream re-read the hand's shape properties here, unchanged since the set above
+                object_props = hand_props
                 for p in object_props:
                     p.friction = rand_friction
                 
@@ -1738,6 +1746,8 @@ class AllegroArmMOAR(VecTask):
                 else:
                     self.gym.set_actor_rigid_shape_properties(self.envs[env_id], self.objects[env_id], object_props)
 
+        if self.object_mass is not None:
+            self.object_mass[env_ids] = to_torch(object_mass, device=self.device)
 
         rand_floats = torch_rand_float(-1.0, 1.0, (len(env_ids), self.num_arm_hand_dofs * 2 + 5), device=self.device)
 
@@ -1826,9 +1836,9 @@ class AllegroArmMOAR(VecTask):
                                                         gymtorch.unwrap_tensor(self.prev_targets),
                                                         gymtorch.unwrap_tensor(hand_indices), len(env_ids))
 
-        for env_id in env_ids:
-            for (idx, qpos) in self.hand_override_info:
-                self.dof_state[env_id * self.num_arm_hand_dofs + idx, 0] = qpos
+        # dml: each override written for all resetting envs at once, not env by env
+        for (idx, qpos) in self.hand_override_info:
+            self.dof_state[env_ids * self.num_arm_hand_dofs + idx, 0] = qpos
 
         self.gym.set_dof_state_tensor_indexed(self.sim,
                                               gymtorch.unwrap_tensor(self.dof_state),
@@ -1838,9 +1848,9 @@ class AllegroArmMOAR(VecTask):
         self.reset_buf[env_ids] = 0
         self.successes[env_ids] = 0
 
-        for env_id in env_ids:
-            self.object_init_pos[env_id] = self.root_state_tensor[self.object_indices[env_id], 0:3]
-            self.object_init_quat[env_id] = self.root_state_tensor[self.object_indices[env_id], 3:7]
+        # dml: for all resetting envs at once, not env by env
+        self.object_init_pos[env_ids] = self.root_state_tensor[self.object_indices[env_ids], 0:3]
+        self.object_init_quat[env_ids] = self.root_state_tensor[self.object_indices[env_ids], 3:7]
 
     def pre_physics_step(self, actions):
         env_ids = self.reset_buf.nonzero(as_tuple=False).squeeze(-1)
@@ -1890,9 +1900,13 @@ class AllegroArmMOAR(VecTask):
         
         if self.force_scale > 0.0:
             self.rb_forces *= torch.pow(self.force_decay, self.dt / self.force_decay_interval)
-            obj_mass = to_torch(
-                [self.gym.get_actor_rigid_body_properties(env, self.gym.find_actor_handle(env, 'object'))[0].mass for
-                 env in self.envs], device=self.device)
+            # dml: upstream read every env's object mass from the simulator here, at every
+            # step. Masses change only in reset_idx, which keeps this copy current.
+            if self.object_mass is None:
+                self.object_mass = to_torch(
+                    [self.gym.get_actor_rigid_body_properties(env, self.gym.find_actor_handle(env, 'object'))[0].mass for
+                     env in self.envs], device=self.device)
+            obj_mass = self.object_mass
             prob = self.random_force_prob_scalar
             force_indices = (torch.less(torch.rand(self.num_envs, device=self.device), prob)).nonzero()
             self.rb_forces[force_indices, self.object_rb_handles, :] = torch.randn(
