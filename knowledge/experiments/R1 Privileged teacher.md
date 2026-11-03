@@ -92,7 +92,7 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
    --stop-instance`.
 3. Keep the best checkpoint as the reward plateaus, instead of always running 20,100 epochs.
 
-## Full run (started 2026-11-01)
+## Full run (2026-11-01 to 2026-11-03)
 
 - Run `20261101-171330-R1-full` on `r1b`, commit `4bb3074` (reset patch included), queue `r1-full`
   with `--ckpt-auto 600 --stop-instance`. Started 17:13Z; at about 22.5k env-steps/s the 20,100
@@ -105,4 +105,26 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
 - First epochs: 20–27k fps, 7.7 GB, GPU 95% busy. Epoch 198 at 17:33:53Z: 6.2 s per epoch with
   PPO updates included, so about 34.5 h for 20,100 epochs. Best reward 47.8 by then.
 - The first checkpoint (`x-axis.pth`, 7.1 MB) reached GCS in the 17:33Z upload.
+- **Finished** 2026-11-03 02:19:29Z, exit 0, all 20,100 epochs: 33.1 h of training (119,096 s),
+  about $8.50 on `r1b`. The queue uploaded the run and stopped `r1b`. 202 checkpoints in GCS.
+- **Curves** (TensorBoard `summaries/` in GCS, same on W&B; means over the last 100 epochs):
+
+  | Epoch | Reward | Episode length (steps, limit 500) |
+  | --- | --- | --- |
+  | 1 | −26.2 | 15.8 |
+  | 500 | 71.3 | 99.1 |
+  | 1,000 | 101.7 | 111.1 |
+  | 2,000 | 118.7 | 89.8 |
+  | 5,000 | 130.1 | 97.9 |
+  | 10,000 | 145.9 | 149.9 |
+  | 15,000 | 193.0 | 118.2 |
+  | 20,100 | 204.0 | 116.8 |
+
+- **Best checkpoint:** `nn/x-axis.pth`, saved at the best single-epoch reward 214.6 (epoch 19,452).
+- **Not plateaued:** the reward still gained about 7 over the last 2,600 epochs.
+- **Episodes still end early:** episode length peaked near 150–160 around epochs 10–12k, then settled
+  at about 117 of 500 steps. Early ends are a fall (object more than 0.10 m from its goal), a tilt of
+  the object's axis beyond 0.4π, or drift below x = 0.59 m (`compute_hand_reward` in the axis task).
+  Which of these dominates is not logged; an evaluation should count them before R1 drives D0.
+- **Throughput held:** 22.3k env-steps/s in the last epoch with PPO updates included.
 - Result: pending.

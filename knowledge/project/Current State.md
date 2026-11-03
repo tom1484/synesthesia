@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-02
+Updated: 2026-11-03
 
 ## Current Objective
 
@@ -37,19 +37,14 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
   - The patch leaves the simulation identical: `dml/sim/check_resets.py` compares it with upstream's
     code from the same state (PASS, `20261101-051242-R1-check-resets`).
   - The GPU now sets the pace, so pick a 3090 or faster with a fast CPU; `gpu list` shows CPU models.
-- **R1 full run: running** (started 2026-11-01 17:13Z on `r1b`, run `20261101-171330-R1-full`,
-  queue `r1-full`, commit `4bb3074`; W&B
-  https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/buh4poft).
-  - Upstream's settings (`scripts/teacher_axis.sh`, 20,100 epochs) with the reset patch. The first
-    198 epochs took 20 minutes (6.2 s each), so about 34.5 h in all (ends around 2026-11-03 03:45Z),
-    about $8.90.
-  - `queue --ckpt-auto 600 --stop-instance`: uploads to GCS every 10 minutes, stops `r1b` when done.
-  - rl_games keeps the best-reward checkpoint at `nn/x-axis*.pth` (overwritten on each new best)
-    and a `last_*_ep_<N>_rew_<R>.pth` every 100 epochs that isn't a best.
-  - To end early once the reward plateaus: `train stop 20261101-171330-R1-full` on `r1b`. The queue
-    then uploads and stops the instance.
+- **R1 full run: done** (2026-11-03 02:19Z, exit 0, 33.1 h, about $8.50; run
+  `20261101-171330-R1-full`, commit `4bb3074`, [[experiments/R1 Privileged teacher]]).
+  - Reward −26 → 204 (mean of the last 100 epochs), best epoch 214.6; still rising slowly at the end.
+  - Episodes still end early: mean length 117 of 500 steps (falls, tilt or drift; causes not logged).
+  - Best checkpoint `nn/x-axis.pth` in the run's GCS folder; not yet promoted to
+    `pretrained/privteacher-axis-x-v1`.
 - **`r1b` is the only instance** (RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953;
-  running R1). `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had
+  stopped by its queue 2026-11-03 after R1; disk kept and billed). `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had
   been rented by others, and their runs and the datasets are in GCS.
   - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
     agent's local watcher, which was to stop it, ended with the agent session. Fixed 2026-10-31:
@@ -108,8 +103,8 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. R1 is training on `r1b` (see above). Check the W&B reward curve; when it ends, pull the best
-   checkpoint from GCS and record the result in [[experiments/R1 Privileged teacher]].
+1. Evaluate R1's best checkpoint (success definition, and why episodes end early), then promote it to
+   `pretrained/privteacher-axis-x-v1`.
 2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.

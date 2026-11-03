@@ -47,7 +47,7 @@ Three rules hold everything together:
 | GitHub repo | `origin`: `git@github.com:tom1484/synesthesia.git`, private; `upstream`: the published in-hand-rotation code | created 2026-11-02; no collaborators yet |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
 | Config | `infra/config.yaml` (git-ignored); shared values in `infra/config.example.yaml` | filled in |
-| Vast team | for collaborators ([Collaborators](#collaborators)) | not created yet; `r1b` is on the personal account |
+| Vast team | for collaborators ([Collaborators](#collaborators)) | not created yet; `r1b` (stopped) is on the personal account |
 | Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `r1b` (2026-11-01) runs it |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
@@ -55,8 +55,8 @@ Three rules hold everything together:
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
 | W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` (a W&B team: the only one this key belongs to) |
 | Instances `dev`, `r1` | RTX 3060 (`dev`), RTX 3090 with a slow Xeon (`r1`) | **destroyed** 2026-11-01; their GPUs had been rented by others while stopped |
-| Instance `r1b` | RTX 3090 24 GB with an i7-13700K, Colorado, $0.258/hr while running; Vast ID 58616953; launched 2026-11-01 | **running** R1 (`20261101-171330-R1-full`, queue `r1-full`) since 2026-11-01 17:13Z; the queue stops it when done |
-| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop`; R1 timing `20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192`; R1 profiles and reset patch `20261101-050117-R1-prof-base`, `20261101-050454-R1-time-base`, `20261101-051242-R1-check-resets`, `20261101-051318-R1-prof-patch`, `20261101-051555-R1-time-patch`; R1 full run `20261101-171330-R1-full` (uploading every 10 minutes while it runs) | uploaded |
+| Instance `r1b` | RTX 3090 24 GB with an i7-13700K, Colorado, $0.258/hr while running; Vast ID 58616953; launched 2026-11-01 | **stopped** 2026-11-03 by its queue after R1 (`20261101-171330-R1-full`) finished (disk kept and billed; `gpu start r1b`) |
+| Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop`; R1 timing `20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192`; R1 profiles and reset patch `20261101-050117-R1-prof-base`, `20261101-050454-R1-time-base`, `20261101-051242-R1-check-resets`, `20261101-051318-R1-prof-patch`, `20261101-051555-R1-time-patch`; R1 full run `20261101-171330-R1-full` | uploaded |
 
 Check live state at any time:
 
