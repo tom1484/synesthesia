@@ -1,6 +1,6 @@
 """Unit tests for the three-way sync planner and manifest excludes.
 
-Run: python3 -m unittest discover -s infra/tests
+Run: uv run --with pyyaml==6.0.2 python3 -m unittest discover -s infra/tests
 """
 import os
 import sys

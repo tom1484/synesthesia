@@ -73,7 +73,7 @@ sshd started inside it and registered as the stand-in alias `lt`. It has no GPU.
       shows "never uploaded".
 - [x] Pre-checks before stop/destroy flag the running training job and
       checkpoints not yet uploaded.
-- [x] Unit tests: `python3 -m unittest discover -s infra/tests` (9 tests).
+- [x] Unit tests: `uv run --with pyyaml==6.0.2 python3 -m unittest discover -s infra/tests` (16 tests: sync planner, manifest, `gcs-setup` owner and `--key-only` paths with gcloud faked; 2026-11-02).
 
 ## On rented GPUs (2026-10-28)
 

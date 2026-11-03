@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-01
+Updated: 2026-11-02
 
 ## Current Objective
 
@@ -56,6 +56,12 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     `queue --stop-instance` (`infra/remote/bin/queue`) runs jobs one after another and then stops the
     instance from the instance itself; tested on `dev` (`infra/docs/VALIDATION.md`). Use it for any
     unattended run.
+- **Shared on GitHub** (2026-11-02): private `origin` `git@github.com:tom1484/synesthesia.git`, `main`
+  pushed. Collaborators work with their own logins on the owner's Vast team, bucket and W&B team. The
+  steps for both sides are in `infra/GUIDE.md` (Collaborators); `gpu gcs-setup --key-only` makes a
+  collaborator's own bucket-only key. Untested with a real second account so far.
+  - Waiting on the owner: create the Vast team, check the W&B plan allows invites, then add each
+    collaborator (GitHub, two GCS permissions, Vast and W&B invites).
 - **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
   installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
   Upstream training logs to W&B with `wandb_project=dml-final wandb_name={RUN_ID}` (R1, 2026-11-01).

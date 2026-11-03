@@ -36,7 +36,7 @@ REMOTE_PY = 'P=$(command -v python3 || echo /opt/conda/envs/rl/bin/python); exec
 DEFAULTS = {
     "project": ROOT.name,
     "image": {"repository": None, "ref": None},
-    "gcs": {"bucket": None, "prefix": None, "location": "US", "key_file": None,
+    "gcs": {"bucket": None, "project": None, "prefix": None, "location": "US", "key_file": None,
             "service_account": "mlinfra-instances"},
     "isaacgym": {"archive": None, "sha256": None, "gcs_uri": None},
     "vast": {"ssh_key": "~/.ssh/vast_ed25519", "disk_gb": 60, "max_price": 0.60,
@@ -528,8 +528,9 @@ def cmd_status(cfg, a):
     except Exception:
         others = []
     for v in others:
-        info(f"warning: Vast instance {v['id']} ({v.get('label')}, {v.get('actual_status')}) is not in the "
-             f"registry; manage it with `vastai` or destroy it to stop charges")
+        info(f"warning: Vast instance {v['id']} ({v.get('label')}, {v.get('actual_status')}) is not in this "
+             f"machine's registry. In a Vast team it may be a teammate's; otherwise manage it with `vastai` "
+             f"or destroy it to stop charges")
 
 
 def cmd_ssh(cfg, a):
@@ -846,38 +847,63 @@ def cmd_setup_ssh(cfg, a):
 
 
 def cmd_gcs_setup(cfg, a):
-    """Create the bucket and a service account limited to it, write its key locally,
-    and upload the Isaac Gym archive. Idempotent."""
+    """Owner: create the bucket and a service account limited to it, write a key for it
+    locally, and upload the Isaac Gym archive. Collaborator (--key-only): write a key of
+    your own for the owner's service account, after the owner's grants (GUIDE.md,
+    Collaborators). Idempotent."""
     g = cfg["gcs"]
     if not g["bucket"]:
         die("set gcs.bucket in infra/config.yaml")
-    project = a.gcp_project or run(["gcloud", "config", "get-value", "project"], capture=True).stdout.strip()
+    project = (a.gcp_project or g["project"]
+               or run(["gcloud", "config", "get-value", "project"], capture=True).stdout.strip())
+    if not project:
+        die("set gcs.project in infra/config.yaml, or pass --gcp-project")
     bucket = f"gs://{g['bucket']}"
     sa = f"{g['service_account']}@{project}.iam.gserviceaccount.com"
-    if run(["gcloud", "storage", "buckets", "describe", bucket, "--project", project], check=False, capture=True).returncode:
-        info(f"creating {bucket} in {g['location']}")
-        run(["gcloud", "storage", "buckets", "create", bucket, "--project", project, "--location", g["location"],
-             "--uniform-bucket-level-access", "--public-access-prevention"])
-    if run(["gcloud", "iam", "service-accounts", "describe", sa, "--project", project], check=False, capture=True).returncode:
-        run(["gcloud", "iam", "service-accounts", "create", g["service_account"], "--project", project,
-             "--display-name", "mlinfra Vast instances (bucket-scoped)"])
-    # Object read/write on this bucket only; no project-level roles.
-    run(["gcloud", "storage", "buckets", "add-iam-policy-binding", bucket,
-         f"--member=serviceAccount:{sa}", "--role=roles/storage.objectUser"], capture=True)
     key = expand(g["key_file"])
     if not key:
         die("set gcs.key_file in infra/config.yaml (where to store the service-account key locally)")
-    if not key.exists():
+    if a.key_only:
+        # A collaborator may read and write the bucket's objects, not its settings.
+        if run(["gcloud", "storage", "ls", bucket], check=False, capture=True).returncode:
+            die(f"your gcloud login can't list {bucket}. The owner grants roles/storage.objectUser on the "
+                "bucket to your Google account (GUIDE.md, Collaborators).")
+    else:
+        if run(["gcloud", "storage", "buckets", "describe", bucket, "--project", project], check=False, capture=True).returncode:
+            info(f"creating {bucket} in {g['location']}")
+            run(["gcloud", "storage", "buckets", "create", bucket, "--project", project, "--location", g["location"],
+                 "--uniform-bucket-level-access", "--public-access-prevention"])
+        if run(["gcloud", "iam", "service-accounts", "describe", sa, "--project", project], check=False, capture=True).returncode:
+            run(["gcloud", "iam", "service-accounts", "create", g["service_account"], "--project", project,
+                 "--display-name", "mlinfra Vast instances (bucket-scoped)"])
+        # Object read/write on this bucket only; no project-level roles.
+        run(["gcloud", "storage", "buckets", "add-iam-policy-binding", bucket,
+             f"--member=serviceAccount:{sa}", "--role=roles/storage.objectUser"], capture=True)
+    if key.exists():
+        info(f"{key} exists (key {sa_key_id(key)}); delete it first to make a new key")
+    else:
         key.parent.mkdir(parents=True, exist_ok=True)
-        run(["gcloud", "iam", "service-accounts", "keys", "create", str(key), f"--iam-account={sa}", "--project", project])
+        if run(["gcloud", "iam", "service-accounts", "keys", "create", str(key), f"--iam-account={sa}",
+                "--project", project], check=False).returncode:
+            die(f"could not create a key for {sa}"
+                + (". The owner grants roles/iam.serviceAccountKeyAdmin on that service account to your "
+                   "Google account (GUIDE.md, Collaborators)." if a.key_only else ""))
         key.chmod(0o600)
-        info(f"wrote service-account key to {key}")
+        info(f"wrote service-account key {sa_key_id(key)} to {key}")
+    if a.key_only:
+        info(f"GCS ready: {gcs_prefix(cfg)}. Send the key ID above to the owner, who deletes it to revoke access.")
+        return
     archive = expand(cfg["isaacgym"]["archive"])
     uri = isaacgym_uri(cfg)
     if archive and archive.exists() and run(["gcloud", "storage", "ls", uri], check=False, capture=True).returncode:
         info(f"uploading Isaac Gym archive to {uri}")
         run(["gcloud", "storage", "cp", str(archive), uri])
     info(f"GCS ready: {gcs_prefix(cfg)} (service account {sa}). Run `gpu init <alias>` for running instances.")
+
+
+def sa_key_id(key: Path) -> str:
+    """The ID of a service-account key file (not secret; `gcloud iam service-accounts keys list` shows it)."""
+    return json.loads(key.read_text()).get("private_key_id", "?")
 
 
 # --------------------------------------------------------------------------- main
@@ -945,7 +971,9 @@ def main(argv=None):
 
     sp.add_parser("setup-ssh", help="create the Vast ssh key and register it with your account")
     p = sp.add_parser("gcs-setup", help="create bucket + bucket-scoped service account, upload Isaac Gym")
-    p.add_argument("--gcp-project")
+    p.add_argument("--gcp-project", help="default: gcs.project, then gcloud's current project")
+    p.add_argument("--key-only", action="store_true",
+                   help="collaborators: only write your own key for the owner's service account")
 
     a = ap.parse_args(argv)
     sys.stdout.reconfigure(line_buffering=True)  # keep stdout/stderr messages in order

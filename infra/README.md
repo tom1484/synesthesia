@@ -17,11 +17,11 @@ GCS  ── data pull ──> /workspace/datasets, /workspace/pretrained
 | Step | Command |
 | --- | --- |
 | Put the CLI on PATH | `ln -s "$PWD/infra/bin/gpu" ~/.local/bin/gpu` (needs `uv`) |
-| Config | `cp infra/config.example.yaml infra/config.yaml`, then edit it (git-ignored) |
+| Config | `cp infra/config.example.yaml infra/config.yaml` (git-ignored). The example already holds this project's shared values (bucket, GCP project, Isaac Gym checksum, W&B team) |
 | Vast API key | `vastai set api-key <KEY>` (in your own terminal) |
 | SSH key for Vast | `gpu setup-ssh` (creates `~/.ssh/vast_ed25519`, registers it) |
 | SkyPilot (optional, disabled) | `uv tool install "skypilot[vast]==0.14.1" --with "vastai-sdk==0.2.5"`; `~/.sky/config.yaml` must contain `allowed_clouds: [vast]`. The 0.2.5 pin makes SkyPilot fail before renting; see Known issues. Run `sky api stop` after reinstalling. |
-| GCS (bucket + scoped key + Isaac Gym upload) | `gcloud auth login`, then `gpu gcs-setup` |
+| GCS (bucket + scoped key + Isaac Gym upload) | `gcloud auth login`, then `gpu gcs-setup` (owner). A collaborator runs `gpu gcs-setup --key-only` after the owner's grants: it only writes their own key for the existing service account ([GUIDE.md, Collaborators](GUIDE.md#collaborators)) |
 | Image | `gpu image build --push`, then commit `infra/docker/IMAGE` |
 
 Isaac Gym Preview 4 is never put in the image. Download it from NVIDIA

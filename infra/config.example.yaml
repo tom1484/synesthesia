@@ -1,20 +1,23 @@
-# Copy to infra/config.yaml (git-ignored) and fill in. Unset keys use the
-# defaults in infra/cli/gpu_cli.py (DEFAULTS).
+# Copy to infra/config.yaml (git-ignored). The values below are this project's shared
+# settings, so the copy works as is for the owner and for collaborators (infra/GUIDE.md,
+# Collaborators). Only the key files are per person, and they stay on your machine.
+# Unset keys use the defaults in infra/cli/gpu_cli.py (DEFAULTS).
 project: in-hand-rotation            # GCS prefix and instance labels
 
 image:
-  repository: ghcr.io/<github-user>/synesthesia-env   # where `gpu image build --push` pushes
+  repository: ghcr.io/tom1484/synesthesia-env   # where `gpu image build --push` pushes (owner)
   # ref: <repo>:<tag>@sha256:...     # override infra/docker/IMAGE
 
 gcs:
-  bucket: null                       # e.g. my-project-mlinfra; null disables GCS features
+  bucket: dml-final-512920-mlinfra   # null disables GCS features
+  project: dml-final-512920          # GCP project of the bucket and service account (null: gcloud's current project)
   location: US
   service_account: mlinfra-instances # created by `gpu gcs-setup`, object access to this bucket only
-  key_file: ~/.config/mlinfra/in-hand-rotation-gcs-sa.json   # copied to instances by `gpu init`
+  key_file: ~/.config/mlinfra/in-hand-rotation-gcs-sa.json   # your own key; `gpu gcs-setup` (--key-only for collaborators) writes it; `gpu init` copies it to instances
 
 isaacgym:
-  archive: ~/Downloads/IsaacGym_Preview_4_Package.tar.gz     # from developer.nvidia.com/isaac-gym
-  sha256: null                       # verified on the instance before install
+  archive: ~/Downloads/IsaacGym_Preview_4_Package.tar.gz     # owner only: from developer.nvidia.com/isaac-gym, uploaded by `gpu gcs-setup`
+  sha256: c51d77ac1144b91b356f439c7313d8d59468147e37187ebffe7cdbc3154fdb8f   # verified on the instance before install
   # gcs_uri: gs://<bucket>/shared/isaacgym/IsaacGym_Preview_4_Package.tar.gz
 
 vast:
@@ -34,9 +37,9 @@ sky:
   disk_gb: 60
 
 wandb:
-  key_file: null                     # W&B API key (wandb.ai/authorize), one line, mode 600; `gpu init` copies it to instances
-  entity: null                       # null: the key's default entity (your user)
+  key_file: ~/.config/mlinfra/wandb-key   # your own W&B API key (wandb.ai/authorize), one line, mode 600; `gpu init` copies it to instances
+  entity: cchen3011-georgia-institute-of-technology   # the owner's W&B team; null would send runs to your own default entity
   project: dml-final                 # null: `project` above
 
 limits:
-  max_instances: 2
+  max_instances: 2                   # per machine: counts the instances in your own registry

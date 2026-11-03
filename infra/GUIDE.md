@@ -3,6 +3,7 @@
 What this setup is, what exists right now, and how to work with it day to
 day. For every command and flag, see [`README.md`](README.md). For what was
 tested and the results, see [`docs/VALIDATION.md`](docs/VALIDATION.md).
+Sharing with someone, or joining as a collaborator: see [Collaborators](#collaborators).
 
 ## The idea in one picture
 
@@ -43,14 +44,16 @@ Three rules hold everything together:
 
 | Thing | Where | State |
 | --- | --- | --- |
+| GitHub repo | `origin`: `git@github.com:tom1484/synesthesia.git`, private; `upstream`: the published in-hand-rotation code | created 2026-11-02; no collaborators yet |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
-| Config | `infra/config.yaml` (git-ignored) | filled in |
+| Config | `infra/config.yaml` (git-ignored); shared values in `infra/config.example.yaml` | filled in |
+| Vast team | for collaborators ([Collaborators](#collaborators)) | not created yet; `r1b` is on the personal account |
 | Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `r1b` (2026-11-01) runs it |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
 | Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | uploaded, private |
 | Vast SSH key | `~/.ssh/vast_ed25519` | registered with Vast |
-| W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` |
+| W&B API key | `~/.config/mlinfra/wandb-key` (`wandb.key_file`) | created 2026-10-30; runs go to `cchen3011-georgia-institute-of-technology/dml-final` (a W&B team: the only one this key belongs to) |
 | Instances `dev`, `r1` | RTX 3060 (`dev`), RTX 3090 with a slow Xeon (`r1`) | **destroyed** 2026-11-01; their GPUs had been rented by others while stopped |
 | Instance `r1b` | RTX 3090 24 GB with an i7-13700K, Colorado, $0.258/hr while running; Vast ID 58616953; launched 2026-11-01 | **running** R1 (`20261101-171330-R1-full`, queue `r1-full`) since 2026-11-01 17:13Z; the queue stops it when done |
 | Runs in GCS | `20261028-001342-baoding-smoke`, `20261028-003402-baoding-resume`, `20261028-000901-axis-smoke` (crashed, before the fix), `20261028-154826-axis-smoke`, `20261029-025350-D2p-collect-w0`, `20261029-030640-V5-extract`, `20261029-032748-V5-enc-vitt-s0`, `20261030-011801-V5-enc-vitt-s0`, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`; `queue` tests `20261031-205315-queuetest-ok`, `20261031-205344-queuetest-fail`, `20261031-205717-queuetest-stop`; R1 timing `20261031-234741-R1-cost-n4096`, `20261031-235603-R1-cost-n8192`; R1 profiles and reset patch `20261101-050117-R1-prof-base`, `20261101-050454-R1-time-base`, `20261101-051242-R1-check-resets`, `20261101-051318-R1-prof-patch`, `20261101-051555-R1-time-patch`; R1 full run `20261101-171330-R1-full` (uploading every 10 minutes while it runs) | uploaded |
@@ -61,6 +64,187 @@ Check live state at any time:
 gpu status                # your instances, status, price, ssh name
 vastai show user          # Vast credit balance (look for "credit")
 ```
+
+## Collaborators
+
+The repository is private on GitHub. Collaborators train on the owner's Vast credit, upload to
+the owner's bucket and log to the owner's W&B team, **each with their own logins and keys**.
+Nobody hands over an API key. All shared settings are already in `infra/config.example.yaml`,
+so a collaborator copies it unchanged.
+
+| Service | Shared resource | How a collaborator gets in | What it lets them do |
+| --- | --- | --- | --- |
+| GitHub | `tom1484/synesthesia` (private) | added as a collaborator with Write | clone, push, open PRs |
+| Vast.ai | a Vast **team** with its own credit | invited with the **member** role; makes their own team API key | rent, use, stop and destroy any team instance, on the team's credit; no billing or team settings |
+| GCS | `gs://dml-final-512920-mlinfra` | `roles/storage.objectUser` on the bucket for their Google account | read, write and delete objects in this bucket only (soft delete keeps deleted objects 7 days) |
+| GCS on instances | service account `mlinfra-instances` | `roles/iam.serviceAccountKeyAdmin` on that one account; `gpu gcs-setup --key-only` makes their own key | create keys for an account that can reach only this bucket. The role also lets them list and delete that account's keys, including the owner's |
+| W&B | team `cchen3011-georgia-institute-of-technology`, project `dml-final` | invited to the team | log runs to the team's projects and edit them |
+| Image | `ghcr.io/tom1484/synesthesia-env` | nothing: it is public | pull. Pushing a new image needs write access to the package (owner) |
+| Isaac Gym | `gs://dml-final-512920-mlinfra/shared/isaacgym/` | nothing: instances install it with the GCS key | each person accepts NVIDIA's license at developer.nvidia.com/isaac-gym |
+
+### Owner: set up sharing (once)
+
+1. **GitHub:** the private repo exists (`origin`, `git@github.com:tom1484/synesthesia.git`). Push
+   there before telling a collaborator to pull.
+2. **Vast team:** in the console, open the context switcher (top left) and choose **Create
+   Team**, name it (for example `synesthesia`) and transfer credit to it. The CLI equivalent is
+   `vastai create team --team-name synesthesia --transfer-credit 20`.
+   - A team is a separate account with its own balance. It doesn't convert your personal account.
+   - Members can't see or add credit, so you keep the team funded. The credit you transfer caps
+     what everyone can spend.
+3. **Your own instances (optional):** move them to the team once `gpu status` shows no instance on
+   your personal account. Today `r1b` is still there; switch after the R1 run ends and you destroy
+   it.
+   - In the console, switch to the team, then Keys → create an API key → `vastai set api-key <KEY>`
+     in your terminal.
+   - From then on, `gpu launch` rents on the team's credit, and you see the collaborators'
+     instances in the console.
+   - Your `gpu` registry keeps listing instances by ID, so a personal-account instance would show
+     as missing after the switch.
+4. **W&B plan:** `dml-final` already lives in the team `cchen3011-georgia-institute-of-technology`.
+   Look at its plan in the W&B settings.
+   - The Free plan lists up to 5 seats but no team access controls.
+   - If inviting is blocked, apply for the free Academic plan with your Georgia Tech email (up to
+     100 seats, teams included).
+
+### Owner: add a collaborator
+
+Ask them for four things: their **GitHub username**, the **Google account email** they will use
+with `gcloud`, the email of their **Vast account**, and the email of their **W&B account**. They
+create the Vast and W&B accounts themselves; they need no credit or paid plan. Then:
+
+```bash
+EMAIL=their-google-account@example.com
+SA=mlinfra-instances@dml-final-512920.iam.gserviceaccount.com
+
+# 1. GitHub: Write access (or Settings → Collaborators → Add people)
+gh api -X PUT repos/tom1484/synesthesia/collaborators/<GITHUB_USER> -f permission=push
+
+# 2. GCS: objects in this bucket only, from their own machine
+gcloud storage buckets add-iam-policy-binding gs://dml-final-512920-mlinfra \
+  --member="user:$EMAIL" --role=roles/storage.objectUser
+
+# 3. GCS on instances: let them make their own key for the bucket-only service account
+gcloud iam service-accounts add-iam-policy-binding "$SA" --project=dml-final-512920 \
+  --member="user:$EMAIL" --role=roles/iam.serviceAccountKeyAdmin
+```
+
+4. **Vast:** in the console, switch to the team → Members → Invite → their Vast email, role
+   **member**.
+5. **W&B:** in the team `cchen3011-georgia-institute-of-technology` → Members → invite their W&B
+   email, role Member.
+6. Tell them all four are done and point them to
+   [Collaborator: join](#collaborator-join). Send no keys.
+7. When they send the **key ID** that `gpu gcs-setup --key-only` printed, note it. You need it to
+   revoke their instance key.
+
+If a Vast **member** can't create an API key in the team (Vast's docs don't say whether the role
+allows it), create one for them:
+
+- Switch the console to the team → Keys → new key with only the **instance read**, **instance
+  write**, **user read** and **misc** permissions.
+- Send it through a password manager or another end-to-end encrypted channel, never through the
+  repository, an issue or plain chat.
+- Delete the key to revoke it.
+
+### Owner: remove a collaborator
+
+```bash
+EMAIL=their-google-account@example.com
+SA=mlinfra-instances@dml-final-512920.iam.gserviceaccount.com
+gh api -X DELETE repos/tom1484/synesthesia/collaborators/<GITHUB_USER>
+gcloud storage buckets remove-iam-policy-binding gs://dml-final-512920-mlinfra \
+  --member="user:$EMAIL" --role=roles/storage.objectUser
+gcloud iam service-accounts remove-iam-policy-binding "$SA" --project=dml-final-512920 \
+  --member="user:$EMAIL" --role=roles/iam.serviceAccountKeyAdmin
+gcloud iam service-accounts keys list --iam-account="$SA" --managed-by=user
+gcloud iam service-accounts keys delete <THEIR_KEY_ID> --iam-account="$SA"
+```
+
+- **Your own key ID** is the one key to keep. Print it with:
+  `python3 -c 'import json,os; print(json.load(open(os.path.expanduser("~/.config/mlinfra/in-hand-rotation-gcs-sa.json")))["private_key_id"]')`
+  - If you don't have their key ID, every other user-managed key in the list belongs to a
+    collaborator.
+  - If your own key was deleted, remove the local file and run `gpu gcs-setup` again, then
+    `gpu init` on running instances.
+- **Vast:** destroy or take over their team instances, then remove them under the team's
+  Members. Delete any team key you made for them.
+- **W&B:** remove them from the team. Their runs stay.
+- **Instances they launched:** these still hold their copies of the keys until destroyed.
+
+### Collaborator: join
+
+**What you need from the owner.** Send the owner:
+
+1. your GitHub username;
+2. the Google account email you will use with `gcloud`;
+3. the email of your Vast.ai account (create one at vast.ai; you need no credit, the team pays);
+4. the email of your W&B account (create one at wandb.ai).
+
+Then wait until the owner confirms four things:
+
+- You were added to the GitHub repo.
+- You were invited to the Vast team.
+- Your Google account got the two GCS permissions.
+- You were invited to the W&B team.
+
+You don't get the owner's API keys or key files: you make your own below. The one exception is a
+limited Vast team key, if Vast doesn't let your member role create one (step 5).
+
+**Setup on your machine** (macOS; on Linux, adapt the paste in step 6):
+
+1. **Accept the invites:** GitHub (email, or github.com/notifications), Vast (link in the email)
+   and W&B (link in the email).
+2. **Install the tools:**
+   - [`uv`](https://docs.astral.sh/uv/)
+   - the [Google Cloud CLI](https://cloud.google.com/sdk/docs/install)
+   - the Vast CLI: `uv tool install vastai`
+   - `rsync` and `ssh`
+3. **Get the code and config:**
+   ```bash
+   git clone git@github.com:tom1484/synesthesia.git && cd synesthesia
+   ln -s "$PWD/infra/bin/gpu" ~/.local/bin/gpu
+   cp infra/config.example.yaml infra/config.yaml   # no edits needed
+   ```
+4. **GCS:** run `gcloud auth login` with the Google account you gave the owner, then
+   `gpu gcs-setup --key-only`.
+   - It writes your own key to `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` and prints its
+     key ID.
+   - Send that ID to the owner. It's not secret, and the owner uses it to revoke your access
+     later.
+5. **Vast:**
+   1. **SSH key, on your personal account first:** in the console, staying in your personal
+      context, go to Keys and copy your API key. Run `vastai set api-key <PERSONAL_KEY>`, then
+      `gpu setup-ssh`. Vast applies the SSH keys of your personal account to team instances.
+   2. **Team key:** switch the console to the team (context switcher, top left) → Keys → create an
+      API key. Run `vastai set api-key <TEAM_KEY>`.
+      - If the console doesn't let you create a key, ask the owner for a limited team key.
+      - Check with `vastai show instances`: it lists the team's instances, and `gpu launch` now
+        rents on the team's credit.
+6. **W&B:** copy your key from wandb.ai/authorize, then save it with
+   `(umask 077; pbpaste > ~/.config/mlinfra/wandb-key)`. The file holds one line, mode 600.
+7. **Isaac Gym:** register at developer.nvidia.com/isaac-gym and accept NVIDIA's license. You
+   don't download it: instances install it from the bucket.
+8. **First instance:** `gpu launch <alias>`, using an alias with your initials (for example
+   `ab-dev`), since the team's instances are shared.
+   - `gpu ssh <alias> gpu-check` should print the bucket prefix as `reachable`.
+   - For W&B, it should print `key accepted` and runs going to
+     `cchen3011-georgia-institute-of-technology/dml-final`.
+   - Then follow [A typical session](#a-typical-session).
+
+**Working together**
+
+- **Code goes through GitHub.** Commit in your clone, `git push`, and `git pull` the others' work.
+  An instance only has the code that its launcher synced from their own clone (`gpu sync-up`).
+- **`gpu status` lists only instances launched from your machine.** It warns about other team
+  instances; those are probably a teammate's. Don't stop or destroy them.
+- **Everyone's runs share one place.** They go to the same GCS prefix and W&B project. Run IDs
+  start with a timestamp, and W&B records who ran each one.
+- **Image changes go through the owner.** `gpu image build --push` needs write access to the image
+  package.
+- **What lands on Vast hosts:** your GCS key and W&B key are copied to every instance you launch,
+  where the host can read them. That's why the GCS key reaches only this bucket. If a host looks
+  suspect, tell the owner and rotate your W&B key.
 
 ## A typical session
 
