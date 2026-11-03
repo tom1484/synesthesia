@@ -608,6 +608,7 @@ directly, because `gpu-dev` is a normal SSH host.
 | `offer N is not available` | Someone else rented it. Run `gpu list` again and pick another. |
 | `gpu launch` times out with `status=loading` | The host is still pulling the image (normally a few minutes). One host stalled for 25 minutes on 2026-11-01. The instance is still registered and billing: `gpu destroy <alias> -y` and launch on another offer. |
 | `gpu start` hangs or fails | The GPU was taken while stopped (`vastai start instance <ID>` says "Required resources are currently unavailable, state change queued"). Vast then starts the instance by itself whenever the GPU frees up, possibly hours later and unwatched, so cancel that with `vastai stop instance <ID>`. Then wait and retry, or `gpu launch` another instance. |
+| GCS says `HTTPError 403: ... not available in your location` | Google blocks the host's IP location (a Polish host on 2026-11-03, where even ipinfo.io answered 403). Nothing works without GCS, Isaac Gym's install included; `gpu launch` warns at the end. `gpu destroy <alias> -y` and rent in another location. |
 | Run ended unexpectedly | Check `train ls`, `metadata/exit.json` and the end of `logs/train.log`; the traceback is there. |
 | `import isaacgym` fails, or tools seem old | `gpu init <alias>` re-pushes tools and the key and reruns Isaac Gym setup (safe to repeat). |
 | Something looks wrong with the GPU or GCS | `gpu ssh <alias> gpu-check` |

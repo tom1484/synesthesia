@@ -41,6 +41,19 @@ def pretrained_dir(name: str) -> Path:
     return workspace() / "pretrained" / check_name(name)
 
 
+def run_checkpoints_dir(run_id: str) -> Path:
+    """Checkpoints of a run, where it wrote them or where infra `ckpt pull RUN` puts them."""
+    return workspace() / "checkpoints" / check_name(run_id)
+
+
+def policy_checkpoint(policy) -> Path:
+    """A policy config's checkpoint (dml/cfg/driver/): a promoted model under
+    pretrained/<name>/ or, when it names a training `run`, a file in that run's checkpoints."""
+    if policy.get("run"):
+        return run_checkpoints_dir(policy.run) / policy.checkpoint
+    return pretrained_dir(policy.name) / policy.checkpoint
+
+
 @dataclass(frozen=True)
 class RunDirs:
     run_id: str

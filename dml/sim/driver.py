@@ -6,7 +6,7 @@ way upstream's `distill_collect.py` does.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any
+from typing import Any, Dict
 
 import isaacgym  # noqa: F401  (before torch)
 import torch
@@ -14,6 +14,12 @@ from omegaconf import DictConfig
 from rl_games.algos_torch import model_builder, torch_ext
 
 from isaacgymenvs.utils.reformat import omegaconf_to_dict
+
+
+def driver_inputs(driver: DictConfig) -> Dict[str, str]:
+    """The policy's entry in a run's inputs.json."""
+    source = {"run": driver.run} if driver.get("run") else {"pretrained": driver.name}
+    return {**source, "checkpoint": driver.checkpoint}
 
 
 class PolicyDriver:

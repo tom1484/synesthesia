@@ -1,0 +1,83 @@
+"""Episode metrics for evaluating a policy in the simulator, as Robot Synesthesia reports them.
+
+The paper (arXiv 2312.01853, Table I) runs 500 episodes of 50 s per policy and reports
+- CRR, cumulative rotation reward: "the reward our agent obtains in an episode", i.e. the
+  task reward summed over the episode;
+- TTF, time to fall: the episode's length in seconds, 50 s when nothing ends it early.
+
+We add why each episode ended and the net rotation about the task axis (the paper's real-robot
+metric CRA, in turns). CPU only; the rollout that produces the episodes is dml/sim/evaluate.py.
+"""
+from __future__ import annotations
+
+import math
+from typing import Any, Dict, List, Sequence
+
+import numpy as np
+import torch
+
+# The axis task's end conditions (compute_hand_reward_finger), in the order they are reported.
+END_CAUSES = ("fall", "tilt", "drift", "timeout")
+
+
+def quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
+    """Hamilton product of xyzw quaternions (Isaac Gym's layout)."""
+    ax, ay, az, aw = a.unbind(-1)
+    bx, by, bz, bw = b.unbind(-1)
+    return torch.stack([aw * bx + ax * bw + ay * bz - az * by,
+                        aw * by - ax * bz + ay * bw + az * bx,
+                        aw * bz + ax * by - ay * bx + az * bw,
+                        aw * bw - ax * bx - ay * by - az * bz], dim=-1)
+
+
+def axis_rotation(q_prev: torch.Tensor, q_cur: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
+    """Signed angle (rad) of the rotation from q_prev to q_cur, projected on the unit `axis`.
+
+    Quaternions are xyzw in the world frame; positive is right-handed about `axis`, the
+    direction the task's spin reward pays for.
+    """
+    conj = q_prev * q_prev.new_tensor([-1.0, -1.0, -1.0, 1.0])
+    rel = quat_mul(q_cur, conj)
+    rel = torch.where(rel[..., 3:] < 0, -rel, rel)  # the shorter way round
+    v, w = rel[..., :3], rel[..., 3]
+    n = v.norm(dim=-1)
+    # rotation vector = v * angle / |v|, with angle = 2 atan2(|v|, w); 2 / w as |v| -> 0
+    scale = torch.where(n > 1e-8, 2 * torch.atan2(n, w) / n.clamp_min(1e-8), 2 / w)
+    return ((v * scale[..., None]) * axis).sum(-1)
+
+
+def _stats(x: Sequence[float]) -> Dict[str, float]:
+    a = np.asarray(x, dtype=np.float64)
+    return {"mean": float(a.mean()), "std": float(a.std())}
+
+
+def summarize(episodes: List[Dict[str, Any]], max_seconds: float) -> Dict[str, Any]:
+    """metrics.json numbers from per-episode records (see dml/sim/evaluate.py).
+
+    Means and standard deviations are over episodes. `ended_by` counts every end condition
+    that held at an episode's last step, so its fractions can sum to more than 1.
+    """
+    n = len(episodes)
+    crr = [e["reward"] for e in episodes]
+    ttf = [e["seconds"] for e in episodes]
+    turns = [e["rotation_rad"] / (2 * math.pi) for e in episodes]
+    out: Dict[str, Any] = {
+        "episodes": n,
+        "max_seconds": max_seconds,
+        "crr": _stats(crr),
+        "ttf_s": _stats(ttf),
+        "rotation_turns": _stats(turns),
+        "reward_per_step": float(np.sum(crr) / np.sum([e["steps"] for e in episodes])),
+        "ended_by": {c: sum(c in e["causes"] for e in episodes) / n for c in END_CAUSES},
+        "ended_by_several": sum(len(e["causes"]) > 1 for e in episodes) / n,
+        "ended_unexplained": sum(not e["causes"] for e in episodes),
+    }
+    per_object: Dict[str, Any] = {}
+    for name in sorted({e["object"] for e in episodes}):
+        mine = [e for e in episodes if e["object"] == name]
+        per_object[name] = {"episodes": len(mine),
+                            "crr_mean": float(np.mean([e["reward"] for e in mine])),
+                            "ttf_s_mean": float(np.mean([e["seconds"] for e in mine])),
+                            "full_length": sum("timeout" in e["causes"] for e in mine) / len(mine)}
+    out["per_object"] = per_object
+    return out

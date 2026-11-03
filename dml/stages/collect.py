@@ -15,9 +15,9 @@ from omegaconf import OmegaConf
 
 from dml.data.shards import MANIFEST, ShardReader, ShardWriter, manifest_digest
 from dml.data.splits import object_split, split_rule, write_splits
-from dml.paths import dataset_dir, pretrained_dir
+from dml.paths import dataset_dir, policy_checkpoint
 from dml.sim.cameras import RgbRig
-from dml.sim.driver import PolicyDriver
+from dml.sim.driver import PolicyDriver, driver_inputs
 from dml.sim.env import compose_upstream, make_task
 from dml.sim.record import record_images
 from dml.stages._main import Run, main
@@ -48,8 +48,7 @@ def collect(run: Run) -> None:
         "++task.enableCameraSensors=True",  # keeps the graphics device; see dml.sim.cameras
     ])
     task = make_task(upstream)
-    checkpoint = pretrained_dir(cfg.driver.name) / cfg.driver.checkpoint
-    driver = PolicyDriver(upstream, task, checkpoint, stochastic=cfg.driver.stochastic)
+    driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver),stochastic=cfg.driver.stochastic)
     rig = RgbRig(task, cfg.cameras.width, cfg.cameras.height, cfg.cameras.fov)
     run.log(f"{task.num_envs} envs, objects {list(task.used_training_objects)}")
 
@@ -73,7 +72,7 @@ def collect(run: Run) -> None:
     pick = np.random.default_rng(0).choice(images.count, size=min(32, images.count), replace=False)
     save_preview(run.artifact("figures/preview.png"), np.stack([images.get("rgb", int(i)) for i in sorted(pick)]))
 
-    run.write_inputs({"driver": {"pretrained": cfg.driver.name, "checkpoint": cfg.driver.checkpoint}})
+    run.write_inputs({"driver": driver_inputs(cfg.driver)})
     counts = {k: int(len(v)) for k, v in splits.items()}
     run.log(f"wrote {images.count} images to {out}; splits {counts}; push with: data push {c.dataset}")
     run.write_metrics({"dataset": c.dataset, "manifest_digest": manifest_digest(out), "split_counts": counts,

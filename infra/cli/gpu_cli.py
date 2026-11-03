@@ -373,6 +373,15 @@ def remote_init(cfg, alias: str):
                  f"{h}:/workspace/runtime/isaacgym/IsaacGym_Preview_4_Package.tar.gz"])
     info(f"[{alias}] running ws-init")
     rexec(alias, "/opt/mlinfra/bin/ws-init")
+    # ws-init only logs these failures, so `launch` would otherwise end with "ready"
+    if has_gcs:
+        r = rexec(alias, f"gcloud storage ls {gcs_prefix(cfg)}/ >/dev/null", check=False, capture=True)
+        if r.returncode:
+            blocked = "not available in your location" in (r.stderr or "")
+            info(f"[{alias}] WARNING: GCS is unreachable from the instance"
+                 + ("; Google blocks this host's location, so destroy it and rent elsewhere" if blocked else ""))
+    if rexec(alias, "python -c 'import isaacgym'", check=False, capture=True).returncode:
+        info(f"[{alias}] WARNING: Isaac Gym is not installed; see the ws-init lines above")
 
 
 # ------------------------------------------------------------------------ commands

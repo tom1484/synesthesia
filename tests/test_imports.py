@@ -1,4 +1,4 @@
-"""Everything except dml.sim (and the collect stage that drives it) imports without Isaac Gym."""
+"""Everything except dml.sim (and the stages that drive it) imports without Isaac Gym."""
 import importlib
 import pkgutil
 import sys
@@ -7,7 +7,7 @@ import pytest
 
 import dml
 
-SIM_ONLY = {"dml.sim", "dml.stages.collect"}
+SIM_ONLY = {"dml.sim", "dml.stages.collect", "dml.stages.evaluate"}
 
 
 class BlockIsaacGym:

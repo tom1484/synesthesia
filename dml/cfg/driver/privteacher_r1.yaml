@@ -1,0 +1,7 @@
+# R1's best checkpoint: x axis, 20,100 PPO epochs on 8192 envs, saved at its best training
+# reward (214.6, epoch 19,452). Read from the training run until it is promoted; on an
+# instance that lacks it, `ckpt pull 20261101-171330-R1-full` first.
+name: privteacher-axis-x-r1
+run: 20261101-171330-R1-full
+checkpoint: x-axis/x-axisS1.0_C0.0_M0.02026-11-01_17-13-34-83810/nn/x-axis.pth
+stochastic: true     # how `collect` samples actions; `evaluate` uses evaluate.stochastic

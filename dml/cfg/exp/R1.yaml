@@ -1,0 +1,6 @@
+# @package _global_
+# R1: the privileged state teacher (x axis). Trained by upstream's teacher_axis.sh in run
+# 20261101-171330-R1-full; dml only evaluates it (knowledge/experiments/R1 Privileged teacher.md).
+defaults:
+  - override /driver: privteacher_r1
+exp_id: R1
