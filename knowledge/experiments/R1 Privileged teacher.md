@@ -125,6 +125,60 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
 - **Episodes still end early:** episode length peaked near 150–160 around epochs 10–12k, then settled
   at about 117 of 500 steps. Early ends are a fall (object more than 0.10 m from its goal), a tilt of
   the object's axis beyond 0.4π, or drift below x = 0.59 m (`compute_hand_reward` in the axis task).
-  Which of these dominates is not logged; an evaluation should count them before R1 drives D0.
+  The evaluation below counts them.
 - **Throughput held:** 22.3k env-steps/s in the last epoch with PPO updates included.
-- Result: pending.
+- Result: see the evaluation below.
+
+## Evaluation (2026-11-03)
+
+Robot Synesthesia's protocol (arXiv 2312.01853, Table I): 500 episodes of 50 s per policy; it reports
+CRR, "the reward our agent obtains in an episode", and TTF, the episode's length in seconds. The paper
+doesn't say whether its evaluation uses mean actions or keeps randomization on.
+
+- **Code:** `dml.stages.evaluate exp=R1` (commit `9fca9ed`). Each of 500 envs runs only its first episode,
+  so short episodes aren't over-counted. It records reward, length, net rotation about the axis and
+  which end conditions fired; every early end was explained by a condition in all runs.
+- **Checkpoint:** R1's best checkpoint (`nn/x-axis.pth`, epoch 19,452), read from the training run.
+- **Instance:** `eval`, an RTX 3060 in South Korea. A Polish host was destroyed unused: Google blocks
+  its location (infra/GUIDE.md, Troubleshooting). About 2 min per run.
+
+| Run | Variant | CRR | TTF (s) | Rotation (turns) | Ended by tilt / drift / fall / timeout |
+| --- | --- | --- | --- | --- | --- |
+| `20261103-195519-R1-eval-s0` | mean actions, as trained | 208.9 ± 53.2 | 12.8 ± 8.1 | 1.76 | 74% / 38% / 3% / 3% |
+| `20261103-195701-R1-eval-s1` | same, seed 1 | 206.9 ± 50.0 | 12.4 ± 7.5 | 1.77 | 74% / 40% / 5% / 3% |
+| `20261103-195844-R1-eval-s2` | same, seed 2 | 208.8 ± 51.7 | 12.9 ± 8.5 | 1.78 | 78% / 35% / 4% / 3% |
+| `20261103-200029-R1-eval-stoch-s0` | sampled actions | 201.8 ± 55.0 | 12.3 ± 6.8 | 1.72 | 72% / 43% / 4% / 2% |
+| `20261103-200214-R1-eval-norand-s0` | randomization off | 215.0 ± 43.1 | 13.3 ± 9.2 | 1.82 | 76% / 34% / 3% / 5% |
+| `20261103-200917-R1-eval-rotx180-s0` | start rotated 180° about x | 208.5 | 12.5 | 1.63 | 76% / 37% / 3% / 3% |
+
+± is the spread over episodes. End causes can coincide (17–20% of episodes), so a row can sum to more
+than 100%. Seeds change object assignment, start noise and randomization.
+
+- **Against the paper:** over the three seeds, CRR is 208 and TTF 12.7 s. The paper's x-axis policy
+  reaches CRR 985.9 ± 174.1 and TTF 45.1 ± 2.6 s, so ours has 0.21× the reward and 0.28× the duration.
+  The paper's ± is over 3 trained policies; we have one.
+- **Per second, the gap is small:** 16.4 reward/s against the paper's 21.9 (0.75×). The shortfall is
+  mostly how long the object stays in the hand.
+- **The harness matches training:** sampled actions give 201.8 and 12.3 s, against the training log's
+  204 and 11.7 s.
+- **Randomization isn't the cause:** with it off, TTF is 13.3 s.
+- **Episodes end after about two turns, whatever the object.** Over the 1,500 seeded episodes, 67% end
+  between 1.8 and 2.0 turns; 2.4% pass 2.1, and none passes 2.3. Tilt beyond 0.4π ends 75% of them,
+  drift toward the arm about 37%. Of the 43 that last 50 s, most stall at about 0.9 turns.
+  - `set_obj4_block` is the exception: TTF 25 s at 0.8 turns, the object barely turning.
+  - The arm can't be the cause: its 6 joints have limits 1e-5 rad wide, so only the hand moves.
+- **The ends track orientation, not how far the object turned.** Every episode starts at the identity
+  orientation (`useInitRandomRotation: False`), and the actor observes the object's raw quaternion.
+  - To test this, starting the object 180° about x (`task.env.initRotX`, a `# dml:` patch, commit
+    `1836523`) moved the ends: 8 shapes now end at about 1.45 turns, the others at about 2.45.
+  - In both runs, 80–83% of early ends fall within 0.15 turn of a whole turn from identity, against
+    about 30% by chance. That is where the object is back at the orientation every training episode
+    starts from.
+  - Not explained yet: why some shapes end at the second whole turn and others at the third. Mesh
+    symmetry doesn't predict it; `set_obj8_short_block` and `set_obj9_thin_block` share a mesh but
+    split. Per-step trajectories (tilt, x position and actions near a whole turn) are the next check.
+- **Implication:** more of the same PPO may not fix this.
+  - Candidates to test:
+    - random start orientations (upstream's `useInitRandomRotation`);
+    - checking the sign of the observed quaternion.
+  - Before R1 drives D0, decide whether D0 needs episodes longer than about two turns.

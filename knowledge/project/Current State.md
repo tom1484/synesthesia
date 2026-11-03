@@ -40,12 +40,23 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
 - **R1 full run: done** (2026-11-03 02:19Z, exit 0, 33.1 h, about $8.50; run
   `20261101-171330-R1-full`, commit `4bb3074`, [[experiments/R1 Privileged teacher]]).
   - Reward −26 → 204 (mean of the last 100 epochs), best epoch 214.6; still rising slowly at the end.
-  - Episodes still end early: mean length 117 of 500 steps (falls, tilt or drift; causes not logged).
   - Best checkpoint `nn/x-axis.pth` in the run's GCS folder; not yet promoted to
     `pretrained/privteacher-axis-x-v1`.
-- **`r1b` is the only instance** (RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953;
-  stopped by its queue 2026-11-03 after R1; disk kept and billed). `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had
-  been rented by others, and their runs and the datasets are in GCS.
+- **R1 evaluated as the paper does** (2026-11-03, `dml.stages.evaluate exp=R1`; 500 episodes of 50 s,
+  mean actions; runs `20261103-19*-R1-eval-*` and `20261103-200917-R1-eval-rotx180-s0`).
+  - CRR 208 and TTF 12.7 s over 3 seeds, against the paper's x-axis 985.9 and 45.1 s (0.21× and 0.28×).
+    The reward per second is 0.75× the paper's.
+  - Episodes end after about 2 turns whatever the object: by tilt 75%, by drift about 37%.
+  - Ends are tied to orientation: 80–83% fall within 0.15 turn of the identity start orientation coming
+    round again. That held after the start was rotated 180° (`task.env.initRotX`).
+  - The mechanism is open, so more of the same PPO may not help. Details:
+    [[experiments/R1 Privileged teacher]] (Evaluation).
+- **Instances, both stopped (disk billed):**
+  - `eval`: RTX 3060, South Korea, $0.083/hr, Vast ID 59006067; launched 2026-11-03 for the evaluation.
+  - `r1b`: RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953. On 2026-11-03 its GPU was rented
+    by someone else, and the queued start was cancelled. Its runs are in GCS.
+  - `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had been rented by
+    others, and their runs and the datasets are in GCS.
   - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
     agent's local watcher, which was to stop it, ended with the agent session. Fixed 2026-10-31:
     `queue --stop-instance` (`infra/remote/bin/queue`) runs jobs one after another and then stops the
@@ -77,7 +88,9 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
   - Built: data formats (sharded `.npy`, manifests, splits); the simulator image recorder and
     `collect`; DINOv2/CLIP teachers and `extract`; ViT-Tiny/Small with Theia translators and
     `train_encoder`.
-  - Stubs: policies, probes, DAgger, evaluation, report.
+  - Stubs: policies, probes, DAgger, report.
+  - Built since: `dml.stages.evaluate`, the paper's protocol for any rl_games policy: CRR, TTF, end
+    causes and rotation. It doesn't define success yet.
   - Built since: `dml.tracking` (TensorBoard + W&B), used by `train_encoder`.
   - Tests: 57 pass under Python 3.8 (torch 2.3.1, wandb 0.24.2) and 62 under 3.11 (with transformers).
 - **Feature extraction:** a separate Python 3.11 environment, `python-feat`
@@ -103,8 +116,10 @@ Details: [[project/Open Questions]].
 
 ## Next Actions
 
-1. Evaluate R1's best checkpoint (success definition, and why episodes end early), then promote it to
-   `pretrained/privteacher-axis-x-v1`.
+1. Decide whether R1 is good enough to drive D0, which is well below the paper (see above).
+   - Find out why episodes end near whole turns: per-step tilt, position and actions.
+   - Possibly retrain with random start orientations (`useInitRandomRotation`).
+   - Then promote the chosen checkpoint to `pretrained/privteacher-axis-x-v1`.
 2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
    objects.
