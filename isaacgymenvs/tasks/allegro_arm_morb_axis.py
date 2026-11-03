@@ -139,6 +139,8 @@ class AllegroArmMOAR(VecTask):
         self.latency = self.cfg['env'].get("latency", 0.25)
 
         self.use_initial_rotation = self.cfg['env'].get('useInitRandomRotation', False)
+        # dml: fixed start rotation about x (rad) for evaluation; 0 keeps upstream's identity start
+        self.init_rot_x = float(self.cfg['env'].get('initRotX', 0.0))
         self.torque_control = self.cfg["env"].get("torqueControl", True)
         self.skill_step = self.cfg["env"].get("skill_step", 50)
         self.ignore_z = (self.object_type == "pen")
@@ -1794,6 +1796,9 @@ class AllegroArmMOAR(VecTask):
             new_object_rot = randomize_rotation(torch.zeros_like(rand_floats[:, 3]),
                                                     torch.zeros_like(rand_floats[:, 4]), self.x_unit_tensor[env_ids],
                                                     self.y_unit_tensor[env_ids])
+            if self.init_rot_x != 0.0:  # dml: see initRotX in __init__
+                new_object_rot = quat_mul(quat_from_angle_axis(torch.full_like(rand_floats[:, 3], self.init_rot_x),
+                                                               self.x_unit_tensor[env_ids]), new_object_rot)
 
         else:
             new_object_rot = randomize_rotation(torch.zeros_like(rand_floats[:, 3]), rand_floats[:, 4],
