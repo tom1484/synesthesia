@@ -5,9 +5,14 @@ Isaac Gym and a GPU.
 
 `evaluate.episodes` environments each run one episode of the task's full length (500 steps
 at 10 Hz, 50 s) under the `driver` policy, with its mean actions unless `evaluate.stochastic`.
-The task runs as configured for training, randomization (observation and action noise,
-gravity, hand stiffness) included, unless `evaluate.overrides` changes it. Writes
+The task runs as configured for training, randomization (action noise, gravity, hand
+stiffness) included, unless `evaluate.overrides` changes it. Upstream configures observation
+noise too, but its VecTask.step never applies it, in training or here. Writes
 artifacts/eval/episodes.jsonl and metrics.json (dml/evaluation.py).
+
+Diagnostics: `evaluate.obs_rot_x` (rad) rotates the object orientation the policy observes about
+the x axis, leaving the simulated object as it is; `evaluate.trace` also writes every step of
+every episode to artifacts/eval/trace.npz (dml/sim/evaluate.py, Trace).
 """
 from __future__ import annotations
 
@@ -15,11 +20,13 @@ import dml.sim  # noqa: F401  (Isaac Gym before torch)
 
 import json
 
-from dml.evaluation import summarize
+import torch
+
+from dml.evaluation import quat_about, rotate_observed_quat, summarize
 from dml.paths import policy_checkpoint
 from dml.sim.driver import PolicyDriver, driver_inputs
 from dml.sim.env import compose_upstream, make_task
-from dml.sim.evaluate import run_episodes
+from dml.sim.evaluate import Trace, observed_quat_start, run_episodes
 from dml.stages._main import Run, main
 
 
@@ -32,15 +39,24 @@ def evaluate(run: Run) -> None:
     run.log(f"{task.num_envs} episodes of up to {task.max_episode_length} steps, "
             f"{'sampled' if e.stochastic else 'mean'} actions; objects {list(task.used_training_objects)}")
 
-    episodes = run_episodes(task, driver.act, log=run.log)
+    see = None
+    if e.obs_rot_x:
+        q, start = quat_about(torch.tensor([1.0, 0.0, 0.0]), e.obs_rot_x).to(task.rl_device), observed_quat_start(task)
+        see = lambda obs: rotate_observed_quat(obs, start, q)  # noqa: E731
+        run.log(f"the policy sees the object rotated a further {e.obs_rot_x:.4f} rad about x")
+    trace = Trace(observed_quat_start(task)) if e.trace else None
+    episodes = run_episodes(task, driver.act, log=run.log, see=see, trace=trace)
     with open(run.artifact("eval/episodes.jsonl"), "w") as f:
         f.writelines(json.dumps(ep) + "\n" for ep in episodes)
+    if trace is not None:
+        trace.save(run.artifact("eval/trace.npz"), task, episodes)
     # the timeout ends an episode after max_episode_length - 1 steps
     m = summarize(episodes, max_seconds=(task.max_episode_length - 1) * task.dt * task.control_freq_inv)
     run.log(f"CRR {m['crr']['mean']:.1f} ± {m['crr']['std']:.1f}, TTF {m['ttf_s']['mean']:.1f} ± "
             f"{m['ttf_s']['std']:.1f} s, ended by {m['ended_by']}, unexplained {m['ended_unexplained']}")
     run.write_inputs({"policy": driver_inputs(cfg.driver)})
-    variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides))
+    variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides)
+                       + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else []))
     run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split="all-objects")
 
 

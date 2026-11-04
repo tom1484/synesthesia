@@ -30,6 +30,23 @@ def quat_mul(a: torch.Tensor, b: torch.Tensor) -> torch.Tensor:
                         aw * bw - ax * bx - ay * by - az * bz], dim=-1)
 
 
+def quat_about(axis: torch.Tensor, angle: float) -> torch.Tensor:
+    """xyzw quaternion of a right-handed rotation by `angle` (rad) about the unit `axis`."""
+    return torch.cat([axis * math.sin(angle / 2), axis.new_tensor([math.cos(angle / 2)])])
+
+
+def rotate_observed_quat(obs: torch.Tensor, start: int, q: torch.Tensor) -> torch.Tensor:
+    """A copy of `obs` with the xyzw quaternion at obs[:, start:start + 4] rotated by `q` in the
+    world frame (q * obs quaternion); everything else is unchanged.
+
+    With q = quat_about(spin axis, a), the policy sees the object as if it had started a further
+    `a` round the spin axis, while the simulated object is unchanged.
+    """
+    out = obs.clone()
+    out[:, start:start + 4] = quat_mul(q.expand(len(obs), 4), obs[:, start:start + 4])
+    return out
+
+
 def axis_rotation(q_prev: torch.Tensor, q_cur: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
     """Signed angle (rad) of the rotation from q_prev to q_cur, projected on the unit `axis`.
 

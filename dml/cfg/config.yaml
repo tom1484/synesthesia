@@ -33,6 +33,8 @@ evaluate:
   episodes: 500      # one per env, as in Robot Synesthesia's Table I; each runs up to the task's 50 s
   stochastic: false  # mean actions; true samples them as in training
   overrides: []      # extra upstream task overrides, named in the variant, e.g. ["task.task.randomize=False"]
+  obs_rot_x: 0.0     # rad: the policy sees the object rotated this much further about x (diagnostic)
+  trace: false       # also write every step of every episode to eval/trace.npz
 
 extract:
   dataset: ${collect.dataset}

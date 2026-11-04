@@ -6,15 +6,13 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from dml import paths  # noqa: E402
-from dml.evaluation import axis_rotation, summarize  # noqa: E402
+from dml.evaluation import axis_rotation, quat_about, quat_mul, rotate_observed_quat, summarize  # noqa: E402
 from dml.stages._main import load_config  # noqa: E402
 
 X, Y, Z = torch.eye(3)
 
 
-def about(axis, angle):
-    """xyzw quaternion of a right-handed rotation by `angle` about the unit `axis`."""
-    return torch.cat([axis * math.sin(angle / 2), torch.tensor([math.cos(angle / 2)])])
+about = quat_about
 
 
 def test_rotation_about_the_axis_is_signed_and_right_handed():
@@ -26,7 +24,6 @@ def test_rotation_about_the_axis_is_signed_and_right_handed():
 
 
 def test_rotation_is_measured_in_the_world_frame_from_any_start():
-    from dml.evaluation import quat_mul
     start = quat_mul(about(Z, 1.0), about(Y, 0.4))
     turned = quat_mul(about(X, 0.25), start)   # a further 0.25 rad about world x
     assert axis_rotation(start, turned, X).item() == pytest.approx(0.25, abs=1e-6)
@@ -40,6 +37,19 @@ def test_tiny_rotations_and_full_turns():
     # two whole turns in 100 steps add up, although the end orientation equals the start
     qs = torch.stack([about(X, 4 * math.pi * k / 100) for k in range(101)])
     assert axis_rotation(qs[:-1], qs[1:], X.expand(100, 3)).sum().item() == pytest.approx(4 * math.pi, rel=1e-5)
+
+
+def test_rotating_the_observed_quaternion_changes_only_its_four_entries():
+    q = quat_mul(about(X, 0.7), about(Z, 0.2))
+    obs = torch.cat([torch.arange(5.0).expand(2, 5), torch.stack([q, -q]), torch.ones(2, 3)], dim=1)
+    seen = rotate_observed_quat(obs, 5, about(X, math.pi))
+    assert torch.equal(seen[:, :5], obs[:, :5]) and torch.equal(seen[:, 9:], obs[:, 9:])
+    assert torch.allclose(seen[0, 5:9], quat_mul(about(X, 0.7 + math.pi), about(Z, 0.2)), atol=1e-6)
+    assert torch.allclose(seen[1, 5:9], -seen[0, 5:9], atol=1e-6)
+    assert torch.equal(obs[0, 5:9], q)   # the input is untouched
+    # a half turn and its inverse undo each other exactly, sign included
+    back = rotate_observed_quat(seen, 5, about(X, -math.pi))
+    assert torch.allclose(back, obs, atol=1e-6)
 
 
 def episode(obj, reward, steps, causes, turns=0.0):
