@@ -176,9 +176,66 @@ than 100%. Seeds change object assignment, start noise and randomization.
     starts from.
   - Not explained yet: why some shapes end at the second whole turn and others at the third. Mesh
     symmetry doesn't predict it; `set_obj8_short_block` and `set_obj9_thin_block` share a mesh but
-    split. Per-step trajectories (tilt, x position and actions near a whole turn) are the next check.
-- **Implication:** more of the same PPO may not fix this.
-  - Candidates to test:
-    - random start orientations (upstream's `useInitRandomRotation`);
-    - checking the sign of the observed quaternion.
+    split. The per-step diagnostic below follows this up.
+- **Implication:** more of the same PPO may not fix this; see the diagnostic below.
   - Before R1 drives D0, decide whether D0 needs episodes longer than about two turns.
+
+## Per-step diagnostic (2026-11-04)
+
+Why episodes end near two turns. Each run records every step of every episode
+(`evaluate.trace=true`, written to `artifacts/eval/trace.npz`). Some runs also change only how the
+policy sees the object's quaternion (`evaluate.obs_rot_x`, `evaluate.obs_quat_wrap`), leaving the
+simulation as it is. Code: commits `8c4fb1b`, `62f6696`, `2891cb3`. Instance `trace`, an RTX 3060 in
+Quebec. Seed 0 throughout, mean actions, 500 episodes each.
+
+| Run | Policy sees | Object starts | CRR | TTF (s) | Turns | Tilt / drift / fall / timeout |
+| --- | --- | --- | --- | --- | --- | --- |
+| `20261104-214703-R1-trace-s0` | q | identity | 209.9 ± 51.3 | 13.1 ± 8.9 | 1.77 | 73% / 36% / 3% / 4% |
+| `20261104-214914-R1-trace-obsneg-s0` | −q (same orientation) | identity | 0.3 ± 15.2 | 16.2 ± 21.6 | 0.05 | 16% / 70% / 1% / 27% |
+| `20261104-215318-R1-trace-obswrap-s0` | ±q with w ≤ 0 once past half a turn | identity | 169.7 ± 50.1 | 12.0 ± 8.8 | 1.52 | 25% / 80% / 14% / 4% |
+| `20261104-215125-R1-trace-obsrotx180-s0` | q turned a further 180° about x | identity | 2.9 ± 16.1 | 10.5 ± 18.4 | 0.08 | 30% / 72% / 0% / 16% |
+| `20261104-215336-R1-trace-rotx180-obsback-s0` | as if it started at identity | 180° about x | 11.2 ± 17.8 | 35.5 ± 20.4 | 0.13 | 18% / 23% / 3% / 64% |
+
+The first run repeats `20261103-195519-R1-eval-s0` (208.9, 12.8 s): close, though not bit-identical
+on another host.
+
+- **The simulator's quaternion is continuous:** no sign flips in 65,023 steps. At one turn the policy
+  sees q ≈ −identity (w −0.86 on average). At two turns it sees q ≈ +identity (w +0.72), the exact value
+  every training episode starts from.
+- **Endings cluster just before two turns:** 80% of early ends fall between 1.8 and 2.1 turns, and 6%
+  between 0.8 and 1.2. The fraction of live episodes ending in each tenth of a turn:
+  - 0–3% from the start up to 1.8 turns;
+  - 25% in 1.8–1.9, 80% in 1.9–2.0 and 75% in 2.0–2.1.
+  - The orientation at one and at two turns is the same, but only the second ends episodes.
+- **Rotation stalls before both whole turns:** mean angular velocity about x falls to −0.30 rad/s at
+  0.8–0.9 turns and to about 0 at 1.7–2.0. After one turn it recovers to +0.6; at two turns the
+  episode ends. The 50 s episodes stall at the first of these.
+- **How an episode ends:**
+  - The object's axis is 40–57° off x for most of the episode; the tilt limit is 72°.
+  - Tilt endings come within 3 steps (0.3 s), with tilt rising from about 53° to 76°.
+  - Approaching two turns, 75–83% of hand joint targets are within 5% of a limit, against 45–60%
+    elsewhere. The targets also saturate during the stall before one turn (61%), so this may be a
+    result of the stall rather than its cause.
+- **The policy reads q and −q as different orientations.** Given −q, the same orientation with the
+  other sign, it barely rotates: 0.05 turns, against 1.77.
+- **Re-signing the quaternion mid-episode moves the failure to the change.**
+  - `obs_quat_wrap` shows q's sign with w ≤ 0 once an episode has passed half a turn; the sign first
+    changes at 1.5 turns.
+  - 63% of early ends then fall between 1.5 and 1.7 turns, mostly by drift, and CRR drops to 170.
+  - So no rewrite of the observed quaternion at evaluation time gets past two turns.
+- **A mismatched orientation stops rotation:** the two 180° mismatches turn 0.08 and 0.13 turns.
+- **Reading:**
+  - The policy has learned its rotation as a path through the quaternion's 720° cycle, tied to what
+    the hand is doing at each point. Every training episode starts at q = +identity, and two turns
+    bring the observation back there, mid-rotation, where the policy almost never recovers.
+  - Not shown: that the +identity value itself triggers the failure. The hand's state also differs
+    at two turns, so these tests can't separate the two.
+  - The rotated-start run is consistent with this view. There the policy first sees q as it was half
+    a turn into the original run. Its ends at 1.45 and 2.45 turns then fall 0.05 turn before
+    q ≈ +identity and q ≈ −identity, the two points where the original run stalls.
+- **Implication:** the fix belongs in training, not in a wrapper at evaluation.
+  - Random start orientations (`useInitRandomRotation`) would spread episode starts over the
+    quaternion cycle, so no single value means "start".
+  - An orientation input without the sign ambiguity, such as two rotation-matrix columns, would remove
+    it; it changes the teacher's observation, not the student's.
+  - Either is a retrain: about 33 h and $8.50 at R1's pace.

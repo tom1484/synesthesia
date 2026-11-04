@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-03
+Updated: 2026-11-04
 
 ## Current Objective
 
@@ -51,8 +51,19 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     round again. That held after the start was rotated 180° (`task.env.initRotX`).
   - The mechanism is open, so more of the same PPO may not help. Details:
     [[experiments/R1 Privileged teacher]] (Evaluation).
-- **Instances, both stopped (disk billed):**
+- **R1 per-step diagnostic** (2026-11-04, `evaluate.trace`; runs `20261104-21*-R1-trace-*`;
+  [[experiments/R1 Privileged teacher]], Per-step diagnostic).
+  - The observed quaternion is continuous, so at two turns it is back at +identity, the value every
+    training episode starts from; at one turn it is −identity.
+  - 80% of early ends fall between 1.8 and 2.1 turns, 6% near one turn. Rotation stalls before both.
+  - The policy reads q and −q differently: shown −q, it barely rotates (0.05 turns).
+  - Changing only the observed sign at 1.5 turns (`evaluate.obs_quat_wrap`) moves the failure there
+    (CRR 170). So no evaluation-time fix works; the fix is a retrain with random start orientations
+    or a sign-free orientation input. Not separated: the +identity value against the hand's state.
+- **Instances, all stopped (disk billed):**
+  - `trace`: RTX 3060, Quebec, $0.083/hr, Vast ID 59164494; launched 2026-11-04 for the diagnostic.
   - `eval`: RTX 3060, South Korea, $0.083/hr, Vast ID 59006067; launched 2026-11-03 for the evaluation.
+    On 2026-11-04 its GPU had been rented by someone else, and the queued start was cancelled.
   - `r1b`: RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953. On 2026-11-03 its GPU was rented
     by someone else, and the queued start was cancelled. Its runs are in GCS.
   - `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had been rented by
@@ -90,9 +101,11 @@ Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix
     `train_encoder`.
   - Stubs: policies, probes, DAgger, report.
   - Built since: `dml.stages.evaluate`, the paper's protocol for any rl_games policy: CRR, TTF, end
-    causes and rotation. It doesn't define success yet.
+    causes and rotation. It doesn't define success yet. Diagnostics: a per-step trace and changes to
+    the observed quaternion (`evaluate.trace`, `obs_rot_x`, `obs_quat_wrap`).
   - Built since: `dml.tracking` (TensorBoard + W&B), used by `train_encoder`.
-  - Tests: 57 pass under Python 3.8 (torch 2.3.1, wandb 0.24.2) and 62 under 3.11 (with transformers).
+  - Tests: 64 pass and 4 skip under Python 3.8 (torch 2.3.1, wandb 0.24.2), checked 2026-11-04. Not
+    rerun under 3.11 (with transformers) since.
 - **Feature extraction:** a separate Python 3.11 environment, `python-feat`
   ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]).
 - **Upstream distillation, checked in code:** collection plus offline BC only. No DAgger, no
@@ -117,8 +130,9 @@ Details: [[project/Open Questions]].
 ## Next Actions
 
 1. Decide whether R1 is good enough to drive D0, which is well below the paper (see above).
-   - Find out why episodes end near whole turns: per-step tilt, position and actions.
-   - Possibly retrain with random start orientations (`useInitRandomRotation`).
+   - The diagnostic points at training: retrain with random start orientations
+     (`useInitRandomRotation`) or a sign-free orientation input, about 33 h and $8.50. Or accept
+     about two turns per episode for D0.
    - Then promote the chosen checkpoint to `pretrained/privteacher-axis-x-v1`.
 2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
    redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
