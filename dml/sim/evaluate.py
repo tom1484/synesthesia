@@ -74,14 +74,14 @@ class Trace:
                "target": task.prev_targets[:, hand], "dof_pos": task.arm_hand_dof_pos[:, hand],
                "contacts": task.finger_contacts.sum(-1)}
         for k, v in now.items():
-            v = v.to(active.device).float()
+            v = v.detach().to(active.device).float()
             mask = active.reshape(-1, *[1] * (v.dim() - 1))
             self.steps.setdefault(k, []).append(torch.where(mask, v, torch.zeros_like(v)).cpu())
 
     def save(self, path: Path, task: Any, episodes: List[Dict[str, Any]]) -> None:
         arrays = {k: torch.stack(v).numpy() for k, v in self.steps.items()}
-        arrays["hand_lower"] = task.arm_hand_dof_lower_limits[6:22].cpu().numpy()
-        arrays["hand_upper"] = task.arm_hand_dof_upper_limits[6:22].cpu().numpy()
+        arrays["hand_lower"] = task.arm_hand_dof_lower_limits[6:22].detach().cpu().numpy()
+        arrays["hand_upper"] = task.arm_hand_dof_upper_limits[6:22].detach().cpu().numpy()
         arrays["episode_steps"] = np.array([e["steps"] for e in episodes])
         np.savez_compressed(path, **arrays)
 
