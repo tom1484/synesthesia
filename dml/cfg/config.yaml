@@ -34,6 +34,7 @@ evaluate:
   stochastic: false  # mean actions; true samples them as in training
   overrides: []      # extra upstream task overrides, named in the variant, e.g. ["task.task.randomize=False"]
   obs_rot_x: 0.0     # rad: the policy sees the object rotated this much further about x (diagnostic)
+  obs_quat_wrap: false  # after half a turn, the policy sees the object quaternion's sign with w <= 0 (diagnostic)
   trace: false       # also write every step of every episode to eval/trace.npz
 
 extract:

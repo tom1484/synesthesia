@@ -47,6 +47,21 @@ def rotate_observed_quat(obs: torch.Tensor, start: int, q: torch.Tensor) -> torc
     return out
 
 
+def wrap_observed_quat(obs: torch.Tensor, start: int, turns: torch.Tensor) -> torch.Tensor:
+    """A copy of `obs` in which every env that has turned at least half a turn (`turns`) sees its
+    object quaternion at obs[:, start:start + 4] with the sign that makes w <= 0.
+
+    q and -q are the same orientation, so only how it is written changes. Starting from identity,
+    the policy then sees every later orientation as it looked between half a turn and 1.5 turns
+    on, and never again as it looked at the start.
+    """
+    q = obs[:, start:start + 4]
+    flip = (turns >= 0.5) & (q[:, 3] > 0)
+    out = obs.clone()
+    out[:, start:start + 4] = torch.where(flip[:, None], -q, q)
+    return out
+
+
 def axis_rotation(q_prev: torch.Tensor, q_cur: torch.Tensor, axis: torch.Tensor) -> torch.Tensor:
     """Signed angle (rad) of the rotation from q_prev to q_cur, projected on the unit `axis`.
 

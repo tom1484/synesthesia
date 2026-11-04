@@ -88,15 +88,16 @@ class Trace:
 
 def run_episodes(task: Any, act: Callable[[torch.Tensor], torch.Tensor],
                  log: Callable[[str], None] = print,
-                 see: Optional[Callable[[torch.Tensor], torch.Tensor]] = None,
+                 see: Optional[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = None,
                  trace: Optional[Trace] = None) -> List[Dict[str, Any]]:
     """Step every env until its first episode ends; one record per env.
 
     `reward` sums the task reward over the episode, the terminal step's fall penalty
     included, as rl_games' training reward does. `rotation_rad` sums each step's rotation
     about the spin axis, from the orientation the task saved before the step
-    (`last_object_rot`, after any reset) to the one after it. `see`, if given, changes each
-    observation before the policy gets it; `trace` records every step.
+    (`last_object_rot`, after any reset) to the one after it. `see(obs, turns)`, if given,
+    changes each observation before the policy gets it, knowing each env's rotation so far in
+    turns; `trace` records every step.
     """
     n, device = task.num_envs, task.device
     step_seconds = task.dt * task.control_freq_inv
@@ -108,7 +109,7 @@ def run_episodes(task: Any, act: Callable[[torch.Tensor], torch.Tensor],
 
     obs = task.reset()["obs"]
     for t in range(task.max_episode_length):  # the timeout ends every episode by then
-        seen = see(obs) if see else obs
+        seen = see(obs, rotation / (2 * math.pi)) if see else obs
         actions = act(seen)
         obs_dict, rew, done, _ = task.step(actions)
         obs = obs_dict["obs"]

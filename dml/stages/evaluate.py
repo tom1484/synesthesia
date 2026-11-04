@@ -11,7 +11,9 @@ noise too, but its VecTask.step never applies it, in training or here. Writes
 artifacts/eval/episodes.jsonl and metrics.json (dml/evaluation.py).
 
 Diagnostics: `evaluate.obs_rot_x` (rad) rotates the object orientation the policy observes about
-the x axis, leaving the simulated object as it is; `evaluate.trace` also writes every step of
+the x axis, leaving the simulated object as it is; `evaluate.obs_quat_wrap` writes the observed
+quaternion with w <= 0 once an episode has turned half a turn (same orientation, other sign; after
+any obs_rot_x); `evaluate.trace` also writes every step of
 every episode to artifacts/eval/trace.npz (dml/sim/evaluate.py, Trace).
 """
 from __future__ import annotations
@@ -22,7 +24,7 @@ import json
 
 import torch
 
-from dml.evaluation import quat_about, rotate_observed_quat, summarize
+from dml.evaluation import quat_about, rotate_observed_quat, summarize, wrap_observed_quat
 from dml.paths import policy_checkpoint
 from dml.sim.driver import PolicyDriver, driver_inputs
 from dml.sim.env import compose_upstream, make_task
@@ -39,13 +41,21 @@ def evaluate(run: Run) -> None:
     run.log(f"{task.num_envs} episodes of up to {task.max_episode_length} steps, "
             f"{'sampled' if e.stochastic else 'mean'} actions; objects {list(task.used_training_objects)}")
 
-    see = None
+    start = observed_quat_start(task)
+    q = quat_about(torch.tensor([1.0, 0.0, 0.0]), e.obs_rot_x).to(task.rl_device)
+
+    def see(obs, turns):
+        if e.obs_rot_x:
+            obs = rotate_observed_quat(obs, start, q)
+        return wrap_observed_quat(obs, start, turns) if e.obs_quat_wrap else obs
+
     if e.obs_rot_x:
-        q, start = quat_about(torch.tensor([1.0, 0.0, 0.0]), e.obs_rot_x).to(task.rl_device), observed_quat_start(task)
-        see = lambda obs: rotate_observed_quat(obs, start, q)  # noqa: E731
         run.log(f"the policy sees the object rotated a further {e.obs_rot_x:.4f} rad about x")
-    trace = Trace(observed_quat_start(task)) if e.trace else None
-    episodes = run_episodes(task, driver.act, log=run.log, see=see, trace=trace)
+    if e.obs_quat_wrap:
+        run.log("after half a turn, the policy sees the object quaternion with w <= 0")
+    trace = Trace(start) if e.trace else None
+    episodes = run_episodes(task, driver.act, log=run.log,
+                            see=see if e.obs_rot_x or e.obs_quat_wrap else None, trace=trace)
     with open(run.artifact("eval/episodes.jsonl"), "w") as f:
         f.writelines(json.dumps(ep) + "\n" for ep in episodes)
     if trace is not None:
@@ -56,7 +66,8 @@ def evaluate(run: Run) -> None:
             f"{m['ttf_s']['std']:.1f} s, ended by {m['ended_by']}, unexplained {m['ended_unexplained']}")
     run.write_inputs({"policy": driver_inputs(cfg.driver)})
     variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides)
-                       + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else []))
+                       + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
+                       + (["obs_quat_wrap"] if e.obs_quat_wrap else []))
     run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split="all-objects")
 
 

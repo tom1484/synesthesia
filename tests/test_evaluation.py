@@ -6,7 +6,8 @@ import pytest
 torch = pytest.importorskip("torch")
 
 from dml import paths  # noqa: E402
-from dml.evaluation import axis_rotation, quat_about, quat_mul, rotate_observed_quat, summarize  # noqa: E402
+from dml.evaluation import (axis_rotation, quat_about, quat_mul, rotate_observed_quat, summarize,  # noqa: E402
+                            wrap_observed_quat)
 from dml.stages._main import load_config  # noqa: E402
 
 X, Y, Z = torch.eye(3)
@@ -50,6 +51,21 @@ def test_rotating_the_observed_quaternion_changes_only_its_four_entries():
     # a half turn and its inverse undo each other exactly, sign included
     back = rotate_observed_quat(seen, 5, about(X, -math.pi))
     assert torch.allclose(back, obs, atol=1e-6)
+
+
+def test_wrapping_keeps_the_orientation_and_hides_the_start_after_half_a_turn():
+    angles = [0.1, 0.1, 0.9, 1.9, 2.1, 3.9]                     # turns about x from identity
+    turns = torch.tensor([0.1, 0.6, 0.9, 1.9, 2.1, 3.9])        # rotation so far (env 1 wobbled back)
+    obs = torch.cat([torch.zeros(6, 2), torch.stack([about(X, 2 * math.pi * a) for a in angles])], dim=1)
+    seen = wrap_observed_quat(obs, 2, turns)
+    assert torch.equal(seen[0], obs[0])                          # before half a turn: unchanged
+    assert torch.allclose(seen[1, 2:], -obs[1, 2:])              # past it, w > 0 is written as -q
+    for i in range(2, 6):
+        assert seen[i, 5] <= 0                                   # w <= 0 from then on
+        assert torch.allclose(seen[i, 2:], obs[i, 2:]) or torch.allclose(seen[i, 2:], -obs[i, 2:])
+    # 1.9 turns now looks like 0.9 turns did, and 2.1 turns like 1.1 turns
+    assert torch.allclose(seen[3, 2:], about(X, 2 * math.pi * 0.9), atol=1e-6)
+    assert torch.allclose(seen[4, 2:], about(X, 2 * math.pi * 1.1), atol=1e-6)
 
 
 def episode(obj, reward, steps, causes, turns=0.0):
