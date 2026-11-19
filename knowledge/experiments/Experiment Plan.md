@@ -1,0 +1,198 @@
+# Experiment Plan
+
+How each step behind [[project/Paper Plan]] runs: what it is for, its settings, what we expect, what it
+produces, what it needs, and where it stands. The paper plan says what is compared and why; this note
+says how. Names follow the paper plan's Appendix A; old labels map to them in
+[[decisions/0009 Plan follows the paper plan]]. Code conventions: [[plans/Experiment Code Layout]].
+
+**Fixed for every step:**
+- **Task:** rotation about the x axis ([[decisions/0007 Rotate about the x axis]]).
+- **Objects:** set `C`, 16 shapes. The 4 held-out shapes are `set_obj5_block`,
+  `set_obj10_thin_block_corner`, `set_obj12_cylinder_corner` and `set_obj14_irregular_block_cross`
+  ([[decisions/0008 Hold out one shape per family]]).
+- **Camera:** 224 × 224 RGB at the depth camera's pose, with fixed realistic colors
+  ([[decisions/0010 RGB camera at the depth camera's pose]]).
+- **Scoring:** [[decisions/0011 Success and the main metric]].
+- **Budget:** 10 days and under $50 from 2026-11-19, ending 2026-11-29. Paper Plan Appendix B says
+  what is cut, and in which order, if costs run over.
+
+## Steps
+
+| # | Step | Produces | Needs | Status |
+| --- | --- | --- | --- | --- |
+| 1 | Check how well expert training uses the machine | settings for step 2 | — | next |
+| 2 | Retrain the expert | `expert-v2` | 1 | not started |
+| 3 | Measure the RGB camera's cost | recording speed and size | — | not started |
+| 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
+| 5 | Train the depth policy | `depth-policy` | 4 | not started |
+| 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | not started |
+| 7 | Pretrain the encoders | `enc-dino`, `enc-dino-da`, `enc-dino-da-vits` | 6 | not started |
+| 8 | Record paired data | `paired-data` | 3, 5 | not started |
+| 9 | Train the RGB policies | 26 policies | 7, 8 | not started |
+| 10 | Evaluate and analyze | the paper's tables and figures | 5, 9 | not started |
+
+The code for steps 3–10 (camera, color, object-selection patch, policy training, the 3D-summary loss,
+probes) can be written while step 2 trains. **Nothing that needs `expert-v2` starts before it
+finishes.**
+
+### 1. Check how well expert training uses the machine
+
+- **Purpose:** cut the expert's 33 hours. Find out whether the CPU and GPU are both busy, and whether
+  more parallel simulation or a different GPU would finish sooner for the same money.
+- **What we know** ([[experiments/Expert]], Profile):
+  - `expert-v1` ran at about 22,500 simulation steps/s with 8,192 parallel environments on an RTX
+    3090. The GPU was 92% busy and physics took 79% of the main thread.
+  - Simulation runs on the GPU, but Python drives it from one CPU core.
+- **To check:**
+  - CPU use per core and GPU use in the stored runs;
+  - throughput at 16,384 environments (GPU memory was 8.4 of 24 GB);
+  - throughput on a faster GPU (RTX 4090) against its price;
+  - whether the PPO settings (minibatch size, epochs per update) scale with more environments, and
+    whether the expert needs all 20,100 updates.
+- **Expected:** a GPU-bound run, so the gains come from a faster GPU, more environments, or stopping
+  earlier, not from more CPU cores.
+- **Done when:** step 2's settings, its GPU and its estimated hours and cost are chosen and recorded.
+
+### 2. Retrain the expert (`expert-v2`)
+
+- **Purpose:** an expert that keeps rotating for the whole 50 s episode, so its demonstrations show
+  many turns. `expert-v1` fails after about two turns.
+- **Cause found in `expert-v1`:** every training episode starts at the same orientation, and the policy
+  reads the object's orientation as a quaternion. After two turns the quaternion returns to its start
+  value, and the policy stalls there ([[experiments/Expert]], Per-step diagnostic).
+- **Before retraining:** check how Robot Synesthesia's paper and code avoid this, then choose a fix:
+  random start orientations (upstream's `useInitRandomRotation`), an orientation input without the
+  sign ambiguity, or both. Test the fix with a short run before the full one.
+- **Settings:** upstream's `scripts/teacher_axis.sh` with the reset patch and the chosen fix, on all 16
+  shapes; machine and length from step 1. The paper's evaluation is run on the result.
+- **Expected:** episodes last most of the 50 s, with many turns. The reward approaches the paper's
+  985.9 per episode (`expert-v1`: 208).
+- **Produces:** `pretrained/expert-v2`.
+
+### 3. Measure the RGB camera's cost
+
+- **Purpose:** know the recording speed and storage per step before sizing steps 6 and 8.
+- **Settings:**
+  - the 224 × 224 RGB camera at the depth camera's pose;
+  - fixed colors;
+  - the point-cloud observations on, as step 8 needs them;
+  - a few environment counts, for example 64, 256 and 1,024.
+- **Measures:** simulation steps per second, GPU memory, bytes per step uncompressed and compressed,
+  and the time to write to disk.
+- **Expected:** rendering, and upstream's per-environment point-cloud loop, slow recording well below
+  training speed. The numbers decide the dataset sizes and the number of environments.
+- **Can run with `expert-v1` driving,** since it only measures speed.
+
+### 4. Record the expert's demonstrations (`expert-demos`)
+
+- **Purpose:** training data for the depth policy.
+- **Settings:**
+  - `expert-v2` drives on the 12 training shapes; this needs the object-selection patch;
+  - upstream's `collect` with the `multi-modality-plus` point cloud (512 camera, 168 hand and 128 touch
+    points);
+  - stored with the touch and joint readings and the expert's actions.
+- **Expected:** a dataset the size Robot Synesthesia's BC trainer uses, set after step 3's
+  measurements.
+
+### 5. Train the depth policy (`depth-policy`)
+
+- **Purpose:** the reference that every RGB policy is measured against. It is also the source of the
+  3D summary that the `act-3d` policies copy.
+- **Settings:**
+  - the paper's PointNet (6 → 64 → 256, maximum over points) and its 512 → 256 → 256 action network;
+  - upstream's BC trainer on `expert-demos`.
+- **Evaluation:** the paper's protocol on held-out and training shapes, as for every policy.
+- **Expected:** close to the expert on training shapes, with some drop on held-out shapes.
+- **Risk:** upstream's code only copies recorded actions; the paper also used correction rounds. If
+  the policy is too weak, report it as is and say so; correction rounds are out of scope
+  ([[decisions/0009 Plan follows the paper plan]]).
+
+### 6. Record pretraining images and vision-model features (`pretrain-images`)
+
+- **Purpose:** the images that teach the encoders what this scene looks like.
+- **Settings:**
+  - `expert-v2` drives;
+  - half the images come from the policy camera's pose, half from random viewpoints around the hand
+    (0.30–0.50 m away, ±90° around x, 15–70° up, 55° field of view);
+  - training shapes for training, held-out shapes for the encoder checks only;
+  - target about 100,000 images.
+- **Features:** cached once per image with `python-feat`:
+  - DINOv2 large (`facebook/dinov2-large`);
+  - Depth Anything V2 large.
+- **Expected:** the pilot's encoder stopped improving at 18,000 images, so more images help more than
+  longer training ([[experiments/Encoder pilot (DINOv2 and CLIP)]]).
+
+### 7. Pretrain the encoders
+
+- **Purpose:** the encoders compared in Experiments 2, 3 and 5.
+- **Settings:** the pilot's recipe ([[papers/Theia]]):
+  - ViT-Tiny/16 at 224 × 224;
+  - one translator per vision model;
+  - loss 0.9 × cosine distance + 0.1 × smooth L1 on normalized features;
+  - AdamW at 5e-4, batch 128, 100 epochs (fewer if validation flattens earlier).
+- **Encoders:**
+
+  | Name | Copies | Notes |
+  | --- | --- | --- |
+  | `enc-none` | nothing | random weights; trained only inside the policy |
+  | `enc-random-frozen` | nothing | random weights, frozen (Experiment 3 control) |
+  | `enc-dino` | DINOv2 | |
+  | `enc-dino-da` | DINOv2 + Depth Anything | |
+  | `enc-dino-da-vits` | DINOv2 + Depth Anything, ViT-Small (22 M) | Experiment 5 |
+
+- **Checks:** feature-matching loss on held-out shapes, and probes for object position and orientation.
+- **Expected:** both pretrained encoders beat random weights on the probes. The policies decide which
+  encoder is better.
+
+### 8. Record paired data (`paired-data`)
+
+- **Purpose:** the training data for every RGB policy, showing each moment through both kinds of input.
+- **Settings:**
+  - `depth-policy` drives on the training shapes;
+  - each step stores the RGB image (with camera parameters), the 808-point cloud, the touch and joint
+    readings, and the depth policy's action and 256-number 3D summary;
+  - the depth policy's tactile points are sampled at random each step, so its 3D summary is stored as
+    recorded, not recomputed.
+- **Size:** as large as step 3's measurements and the disk allow.
+
+### 9. Train the RGB policies
+
+- **Purpose:** the paper's Experiments 2, 3 and 5.
+- **Network** (Paper Plan §2.4):
+  - the encoder's patch features compressed to 256 numbers;
+  - a fusion module that combines them with the touch and joint readings into a 256-number vector;
+  - the depth policy's 512 → 256 → 256 action network.
+- **Targets:**
+  - `act`: the depth policy's actions;
+  - `act-3d`: the actions plus cosine distance (and a small squared error) between the fused vector and
+    the depth policy's 3D summary. The weight comes from a short sweep with `enc-dino` on training
+    shapes, then stays fixed.
+- **Runs:**
+
+  | Experiment | Encoders | Targets | Encoder | Seeds | Policies |
+  | --- | --- | --- | --- | --- | --- |
+  | 2. Distillation grid | `enc-none`, `enc-dino`, `enc-dino-da` | `act`, `act-3d` | fine-tuned | 3 | 18 |
+  | 3. Frozen or fine-tuned | `enc-dino`, `enc-dino-da`, `enc-random-frozen` | `act`, `act-3d` | frozen | 1 | 6 |
+  | 5. Encoder size | `enc-dino-da-vits` | `act`, `act-3d` | fine-tuned | 1 | 2 |
+
+- **Names:** for example `rgb_dino-da_act-3d` trained with seed 1 is run `train_rgb_dino-da_act-3d_s1`.
+
+### 10. Evaluate and analyze
+
+- **Purpose:** fill the paper's tables and figures.
+- **Main evaluation:** every policy, the depth policy and the expert, with the paper's protocol on the
+  4 held-out shapes and on the training shapes.
+- **Camera shifts** (Experiment 4): the Experiment 2 policies (seed 0) and the depth policy, with the
+  camera moved by 1, 2 and 4 cm and turned by 2, 5 and 10 degrees, at evaluation only.
+- **Representation analysis** (Paper Plan §3.3), on held-out shapes:
+  - cosine agreement between each RGB policy's fused vector and the depth policy's 3D summary;
+  - linear probes from the fused vector to the object's position, orientation and position relative
+    to the fingertips.
+- **Report:** tables and figures generated from the runs' `metrics.json`.
+
+## Earlier work
+
+- [[experiments/Expert]]:
+  - `expert-smoke`, the 50-epoch smoke expert;
+  - `expert-v1`: training, cost, profile and reset patch, evaluation and the per-step diagnostic.
+- [[experiments/Encoder pilot (DINOv2 and CLIP)]]: the pipeline pilot on `pretrain-images-pilot`.

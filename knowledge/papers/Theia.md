@@ -1,8 +1,8 @@
 # Theia: Distilling Diverse Vision Foundation Models for Robot Learning
 
 Shang et al., CoRL 2024 ([paper](https://rai-inst.com/wp-content/uploads/2024/12/Theia_Distilling-Diverse-Vision-Foundation-Models-for-Robot-Learning.pdf),
-[code](https://github.com/rai-opensource/theia)). Cited by [[project/Proposal]] §1 and §4.1 as the template for
-our visual pretraining. Our port: [[decisions/0005 Start pretraining with DINOv2 and CLIP]].
+[code](https://github.com/rai-opensource/theia)). The template for our encoder pretraining
+([[project/Paper Plan]] §2.5). First port: [[experiments/Encoder pilot (DINOv2 and CLIP)]].
 
 ## What it does
 
@@ -45,7 +45,7 @@ Default config: `src/theia/configs/train_rvfm_imagenet.yaml` and its groups.
     schedule exists but is not the default);
   - 50 epochs over ImageNet-1k, no gradient clipping, **no image augmentation**.
 
-## How we differ (V5)
+## How we differ (encoder pilot, and the planned encoders)
 
 - **Images** come from our simulator (`datasets/axis-x-img-pilot`), not ImageNet. The translators and
   loss are ported exactly.

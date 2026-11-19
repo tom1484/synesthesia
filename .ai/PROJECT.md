@@ -12,18 +12,20 @@ camera can be removed at deployment. The deployed policy receives RGB images, ta
 activations (as ordinary inputs, not projected into the image or into 3D points), robot
 state and task information. Depth is used only in training, through the PointNet reference.
 
-The work has two stages:
+Two kinds of distillation are compared:
 
-- **Visual pretraining** trains one compact RGB encoder (ViT-Tiny) with different recipes:
-  from scratch, reconstruction, and distillation from DINOv2, then adding SAM and Depth
-  Anything (V0–V4).
-- **Policy distillation** first trains the depth-and-tactile PointNet reference.
-  RGB-and-tactile policies then learn its actions by behavior cloning, with and without
-  matching its intermediate PointNet feature. Tactile, camera-view and encoder-size
-  ablations follow (P0–P4).
+- **From vision models:** one compact RGB encoder (ViT-Tiny) is pretrained to copy the
+  features of DINOv2, or of DINOv2 + Depth Anything, against an encoder without
+  pretraining.
+- **From the depth policy:** after a simulator-only expert and the depth-and-touch PointNet
+  policy are trained, RGB-and-touch policies learn by imitation. They copy either the depth
+  policy's actions, or its actions plus its 256-number 3D summary.
 
-The full proposal is `knowledge/project/Proposal.md`. Experiment IDs are defined in
-`knowledge/experiments/Experiment Matrix.md`.
+Secondary experiments cover frozen against fine-tuned encoders, camera shifts at evaluation,
+and a larger encoder.
+
+The plan of record is `knowledge/project/Paper Plan.md`, written as the final paper. How each
+step runs, and the names used everywhere, are in `knowledge/experiments/Experiment Plan.md`.
 
 The baseline is the released Robot Synesthesia codebase, vendored here. All experiments
 run in Isaac Gym simulation on rented Vast.ai GPUs. The primary task is axis rotation
@@ -54,8 +56,9 @@ Project code:
   - Built so far: data formats, the simulator image recorder, teacher feature extraction,
     Theia-style encoder distillation, and training curves (TensorBoard, plus W&B when a key
     is installed).
-  - Policies, probes, DAgger and evaluation are stubs.
-  - Run stages as `python -m dml.stages.<stage> exp=<ID>`; `extract` runs with `python-feat`.
+  - Built since: evaluation with Robot Synesthesia's protocol (`dml.stages.evaluate`).
+  - Policies, probes and the report are stubs.
+  - Run stages as `python -m dml.stages.<stage> exp=<name>`; `extract` runs with `python-feat`.
 - `tests/`: CPU tests for `dml/`, runnable without Isaac Gym or a GPU. The commands that run
   them under Python 3.8 and 3.11 are in the plan's "Running the tests".
 - `infra/`: Vast.ai GPU workflow, covering the `gpu` CLI, the pinned Docker image, code
@@ -83,7 +86,7 @@ Project knowledge is available at `knowledge/`.
 - Start with `knowledge/project/Current State.md`.
 - Use `knowledge/Home.md` to navigate detailed notes.
 - Paper notes live in `knowledge/papers/`; original source material lives in `knowledge/references/papers/`.
-- Experiment designs, the experiment matrix and run results live in `knowledge/experiments/`.
+- The step-by-step experiment plan, experiment designs and run results live in `knowledge/experiments/`.
 
 ## Context Loading
 
@@ -113,10 +116,11 @@ Two further rules apply here:
 
 - Run results come only from `artifacts/metrics.json` of runs stored in GCS
   (`experiments/<RUN_ID>/`). Notes cite run IDs; they do not replace them.
-- `knowledge/project/Proposal.md` is the user's research proposal (revised 2026-10-28).
-  Agents don't edit it. When the user revises it, the new version replaces the file, the
-  old one stays in git history, and the notes that depend on it are reconciled. Decision
-  records made after the proposal's date override it.
+- `knowledge/project/Paper Plan.md` is the user-approved plan, written as the final paper
+  with results left blank. Agents change its design only with the user's approval, and fill
+  in results as runs finish. Decision records made after its approval date override it.
+  The earlier course proposal is in git history only
+  (`knowledge/decisions/0009 Plan follows the paper plan.md`).
 
 ## Agent Roles
 

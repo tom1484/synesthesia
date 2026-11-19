@@ -1,8 +1,16 @@
-# R1 Privileged teacher
+# Expert
 
-The x-axis rotation teacher trained with PPO on privileged state, over all 16 shapes of set `C`
-([[decisions/0007 Rotate about the x axis]], [[decisions/0008 Hold out one shape per family]]). It produces
-D0, and drives recordings until P0 exists. Matrix row: [[experiments/Experiment Matrix]] R1.
+The expert: an x-axis rotation policy trained with PPO on exact simulator state (object pose,
+contacts), over all 16 shapes of set `C` ([[decisions/0007 Rotate about the x axis]],
+[[decisions/0008 Hold out one shape per family]]). It is not a compared method: it records the
+demonstrations the depth policy learns from, and drives the pretraining-image recordings. Steps 1–2 of
+[[experiments/Experiment Plan]].
+
+| Name | What | Old label (kept in run IDs) |
+| --- | --- | --- |
+| `expert-smoke` | 50-epoch smoke run at 512 envs, `pretrained/privteacher-axis-x-smoke` | R0 |
+| `expert-v1` | the full run below; fails after about two turns | R1 |
+| `expert-v2` | the retrain, see [Next](#next-expert-v2) | — |
 
 ## Design
 
@@ -32,7 +40,7 @@ Both exited 0, and both are in GCS with their `artifacts/gpu.csv`.
 - **Correction (2026-11-01):** the cause was mostly `r1`'s host CPU, a 2016 Xeon E5-2683 v4. On a host
   with a fast CPU the same unpatched code runs 2.5 times as fast (next section). Per-env Python loops
   in `reset_idx` did cost time, as suspected.
-- **Learning works at full scale:** the best reward rose from 2.1 to 26.4 in 60 epochs. R0 reached 16.5
+- **Learning works at full scale:** the best reward rose from 2.1 to 26.4 in 60 epochs. `expert-smoke` reached 16.5
   in 50 epochs at 512 envs.
 
 ## Profile and reset patch (2026-11-01)
@@ -85,14 +93,7 @@ check fail on `dof_state`; that control ran by hand on `r1b` and is not stored.
   fast. A faster card (4090) would.
 - **Learning is unchanged:** both 40-epoch runs reached a best reward of about 20.
 
-## Plan for the full run
-
-1. Run on a 3090 (or faster) host with a fast CPU: `r1b`, if its GPU is still free.
-2. Upstream's settings via `scripts/teacher_axis.sh` (W&B on), under `queue --ckpt-auto 600
-   --stop-instance`.
-3. Keep the best checkpoint as the reward plateaus, instead of always running 20,100 epochs.
-
-## Full run (2026-11-01 to 2026-11-03)
+## Full run of `expert-v1` (2026-11-01 to 2026-11-03)
 
 - Run `20261101-171330-R1-full` on `r1b`, commit `4bb3074` (reset patch included), queue `r1-full`
   with `--ckpt-auto 600 --stop-instance`. Started 17:13Z; at about 22.5k env-steps/s the 20,100
@@ -138,7 +139,7 @@ doesn't say whether its evaluation uses mean actions or keeps randomization on.
 - **Code:** `dml.stages.evaluate exp=R1` (commit `9fca9ed`). Each of 500 envs runs only its first episode,
   so short episodes aren't over-counted. It records reward, length, net rotation about the axis and
   which end conditions fired; every early end was explained by a condition in all runs.
-- **Checkpoint:** R1's best checkpoint (`nn/x-axis.pth`, epoch 19,452), read from the training run.
+- **Checkpoint:** `expert-v1`'s best checkpoint (`nn/x-axis.pth`, epoch 19,452), read from the training run.
 - **Instance:** `eval`, an RTX 3060 in South Korea. A Polish host was destroyed unused: Google blocks
   its location (infra/GUIDE.md, Troubleshooting). About 2 min per run.
 
@@ -178,7 +179,7 @@ than 100%. Seeds change object assignment, start noise and randomization.
     symmetry doesn't predict it; `set_obj8_short_block` and `set_obj9_thin_block` share a mesh but
     split. The per-step diagnostic below follows this up.
 - **Implication:** more of the same PPO may not fix this; see the diagnostic below.
-  - Before R1 drives D0, decide whether D0 needs episodes longer than about two turns.
+  - The user chose to retrain (2026-11-19), see [Next](#next-expert-v2).
 
 ## Per-step diagnostic (2026-11-04)
 
@@ -238,4 +239,16 @@ on another host.
     quaternion cycle, so no single value means "start".
   - An orientation input without the sign ambiguity, such as two rotation-matrix columns, would remove
     it; it changes the teacher's observation, not the student's.
-  - Either is a retrain: about 33 h and $8.50 at R1's pace.
+  - Either is a retrain: about 33 h and $8.50 at `expert-v1`'s pace.
+
+## Next: `expert-v2`
+
+The user chose to retrain on 2026-11-19, after two checks ([[experiments/Experiment Plan]], steps
+1–2):
+
+1. **Machine use:** whether expert training uses the CPU and GPU fully, and whether more parallel
+   environments, a faster GPU or fewer updates would finish sooner for the same money. The profile
+   above says the patched code is GPU-bound on a fast-CPU 3090.
+2. **The fix for the two-turn failure:** how Robot Synesthesia's paper and code avoid it (not checked
+   yet), then random start orientations, a sign-free orientation input, or both. A short run tests
+   the fix before the full one.

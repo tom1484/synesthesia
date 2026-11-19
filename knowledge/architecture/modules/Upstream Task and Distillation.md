@@ -70,9 +70,9 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 
 | `ablation_mode` | Point cloud | Tactile in obs vector | Role in the plan |
 | --- | --- | --- | --- |
-| `multi-modality-plus` | 808 = 512 camera + 168 robot + 128 tactile | yes | **P0**, the depth-and-tactile reference |
+| `multi-modality-plus` | 808 = 512 camera + 168 robot + 128 tactile | yes | **`depth-policy`**, the depth-and-touch reference |
 | `aug` | 680 = camera + robot | yes | not planned |
-| `no-tactile` | 680 | removed (sliced out in BC) | not planned; P3a is the RGB counterpart |
+| `no-tactile` | 680 | removed (sliced out in BC) | not planned |
 | `no-pc` | none | yes | not planned |
 
 ## Policy network: `rl_games/algos_torch/network_builder.py` (`A2CBuilder`)
@@ -86,11 +86,12 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   - The yaml key `pointnet: small` is not read; the builder hard-codes this PointNet.
 - **Input normalization** (`rl_games/algos_torch/models.py`): with a dict observation, only the
   observation vector goes through the running mean/std. The point cloud reaches the PointNet as is.
-- **P0** is this network on the 340-d student observation and the 808-point cloud. Its 256-d max-pooled
-  vector is P2's target. The privileged teacher uses the same MLP on its flat observation.
-- **P0's inputs outside the BC trainer:** the trainer's padded-point replacement (below) exists only
-  in training. Code that runs P0 elsewhere should apply it too, so P0 sees inputs like those it was
-  trained on.
+- **`depth-policy`** is this network on the 340-d student observation and the 808-point cloud. Its
+  256-d max-pooled vector is the 3D summary that the `act-3d` RGB policies copy. The expert uses the
+  same MLP on its flat observation.
+- **The depth policy's inputs outside the BC trainer:** the trainer's padded-point replacement (below)
+  exists only in training. Code that runs the depth policy elsewhere should apply it too, so it sees
+  inputs like those it was trained on.
 
 ## Distillation: `distillation/rl_pytorch/rl_pytorch/distill/`
 
@@ -120,6 +121,10 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   poses for all resetting envs at once, keeps a per-env object mass copy (`self.object_mass`) instead of
   reading all masses every step, and reuses the hand's shape properties. The simulation is unchanged:
   `dml/sim/check_resets.py` checks it against upstream's code. 1.44 times upstream's throughput
-  ([[experiments/R1 Privileged teacher]]).
+  ([[experiments/Expert]]).
 
-Planned: the RGB camera rig and object selection ([[plans/Experiment Code Layout]], principle 1).
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: optional start rotation about x
+  (`task.env.initRotX`, `# dml:`, default 0 = upstream), used in the expert's diagnostic.
+
+Planned: the RGB policy camera with fixed colors, and object selection
+([[plans/Experiment Code Layout]], principle 1).

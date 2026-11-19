@@ -1,88 +1,85 @@
 # Open Questions
 
-Track unresolved questions whose answers can change the project's direction. Link supporting papers, ideas, experiments, plans, and decisions rather than duplicating them here.
+Unresolved questions whose answers can change what we run. Steps refer to [[experiments/Experiment Plan]].
+Link evidence rather than copying it here.
 
 ## Active
 
-### What counts as success?
+### How do we stop the expert failing after two turns? (step 2)
 
-- Why it matters: success is a primary outcome (§3.2), and every evaluation needs the same definition.
-- Current evidence:
-  - Upstream's `successes` counter never fires for axis rotation, because a goal reset needs
-    `rot_dist > 100`. `consecutive_successes` therefore stays 0.
-  - An episode ends when the object falls (more than 0.10 m from its target position), its rotation
-    axis deviates by more than 0.4π, its x-coordinate drops below 0.59 m, or 500 steps pass.
-  - Rotation progress is `spinned_theta`.
-- What would resolve it: a definition fixed before P0 is evaluated, for example "reaches 500 steps
-  without a fall or deviation", possibly with a minimum total rotation.
+- **Why it matters:** `expert-v1` ends episodes after about two turns, so its demonstrations would
+  never show longer rotation. Every later step inherits the expert's behavior.
+- **Evidence:** the policy reads the object's orientation as a raw quaternion and every training
+  episode starts at the same orientation. After two turns the observation returns to its start value
+  and the policy stalls ([[experiments/Expert]], Per-step diagnostic).
+- **Not checked yet:** how Robot Synesthesia's paper and code avoid this. Their reported expert keeps
+  rotating for about 45 s.
+- **Candidate fixes:** random start orientations (upstream's `useInitRandomRotation`), an orientation
+  input without the sign ambiguity (for example two columns of the rotation matrix), or both.
+- **What would resolve it:** reading the paper and code, then a short training run with the chosen fix
+  that gets past two turns.
 
-### Camera rig and RGB resolution
+### Can expert training run faster for the same money? (step 1)
 
-- Why it matters:
-  - The student takes 224 × 224 RGB (§4.1), but the task camera is 96 × 72 and its pose is hard-coded
-    per observation type.
-  - Rendering 224 × 224 for many environments slows simulation and recording.
-  - The teachers expect other inputs: DINOv2 uses patch 14, SAM 1024 × 1024, Depth Anything 518 px.
-- Open parts:
-  - whether view A shares the depth camera's pose, as a second 224 × 224 camera or one camera for both;
-  - where view B goes;
-  - the perturbation sizes for evaluation;
-  - whether to keep Isaac Gym's random per-env link colors (hand and arm look different in every env)
-    or fix realistic ones. Policy cameras would see the same variation.
-- Settled for the pilot:
-  - Pretraining views come from a look-at rig around the hand: radius 0.30–0.50 m, azimuth ±90° about
-    +x, elevation 15–70°, FOV 55° (`dml/cfg/cameras/pretrain_random.yaml`).
-  - Teachers get the same 224 × 224 image, unresized.
-  - No upstream patch was needed for extra cameras.
-- What would resolve the rest: the D1 pilot, measuring throughput and bytes per step.
+- **Why it matters:** `expert-v1` took 33 h, about a third of the 10-day budget.
+- **Evidence:** on a fast-CPU RTX 3090 the patched code ran at about 22,500 steps/s, with the GPU 92%
+  busy and 8.4 of 24 GB of memory in use ([[experiments/Expert]], Profile).
+- **Open:**
+  - per-core CPU use;
+  - throughput with 16,384 environments;
+  - an RTX 4090's speed against its price;
+  - how many of the 20,100 updates the expert really needs.
 
-### Frozen or fine-tuned encoder during behavior cloning?
+### RGB camera details and recording cost (step 3)
 
-- Why it matters: the proposal doesn't say. V0 (scratch) can only be trained end to end, so a frozen
-  pretrained encoder would differ from V0 in two ways at once.
-- Options: fine-tune every encoder end to end, possibly at a lower learning rate; or freeze the
-  pretrained encoders and add a frozen-random control next to V0.
-- What would resolve it: a decision before the first P1 run.
+- **Why it matters:** recording speed and bytes per step set the size of `pretrain-images` and
+  `paired-data`. 224 × 224 RGB is about 150 KB per image uncompressed, and an instance disk holds 60 GB.
+- **Settled:** 224 × 224 at the depth camera's pose, with fixed realistic colors
+  ([[decisions/0010 RGB camera at the depth camera's pose]]).
+- **Open:**
+  - the field of view (the depth image is 4:3, the RGB image square);
+  - the exact colors;
+  - speed with the camera and the point clouds both on (upstream builds hand and touch points in a
+    per-environment Python loop);
+  - the shard format and compression.
 
-### How is P0 trained and evaluated?
+### Does upstream's BC trainer give a good enough depth policy? (step 5)
 
-- Why it matters: P0 is the reference for every gap, and its PointNet feature is P2's target.
-- Current evidence:
-  - The released `distill_bc_warmup.py` is offline BC only. It has no DAgger, although the paper uses
-    BC followed by DAgger.
-  - It never evaluates the student in simulation.
-  - Whether rl_games' player (`train.py test=True`) can run a student checkpoint is unverified.
-- What would resolve it: train P0 with the upstream BC trainer, evaluate it with `dml.sim.evaluate`, and
-  decide whether its held-out results are good enough without DAgger.
+- **Why it matters:** the depth policy is the reference for every gap, and its 3D summary is the
+  `act-3d` target.
+- **Evidence:**
+  - The released `distill_bc_warmup.py` only copies recorded actions. The paper also used correction
+    rounds, which are out of scope ([[decisions/0009 Plan follows the paper plan]]).
+  - The trainer never evaluates the student in simulation. Whether rl_games' player can run a student
+    checkpoint is unverified.
+- **What would resolve it:** train it, evaluate it with `dml.stages.evaluate`, and compare it with
+  the expert.
 
-### PointNet-feature target for P2
+### The RGB policy's compression and fusion layers (step 9)
 
-- Why it matters: P2 matches the fusion module's output to P0's 256-d max-pooled PointNet feature.
-- Open parts:
-  - the loss (MSE, cosine, or normalized) and its weight relative to the action loss;
-  - whether the target is recorded during collection (D3) or recomputed from the stored point clouds.
-    Tactile points are sampled at random every step, so the feature is not a deterministic function of
-    the state.
-- What would resolve it: the `train_policy` implementation plan, with a small sweep on P2.
+- **Why it matters:** the paper plan fixes the sizes (patch features → 256; fusion → 256), not the
+  layers. They are the same in every condition, but they have to be chosen before the first run.
+- **Open:**
+  - how the patch features become 256 numbers (pooling then a linear layer, or attention pooling);
+  - the fusion module's layers;
+  - whether these stay trainable when the encoder is frozen (planned: yes, only the encoder is frozen).
 
-### Dataset shard format and size
+### The 3D-summary loss weight (step 9)
 
-- Why it matters: 224 × 224 RGB is about 150 KB per view per step uncompressed. With point clouds and
-  many environments and steps, recordings can outgrow the 60 GB instance disk.
-- What would resolve it: the D1 pilot, measuring bytes per step, plus the `dml/data` implementation plan.
+- **Why it matters:** too small and `act-3d` equals `act`; too large and it can hurt the actions.
+- **Settled:** cosine distance plus a small squared error, against the summary stored during recording
+  (the touch points are random each step, so it can't be recomputed exactly).
+- **What would resolve it:** a short sweep with `enc-dino` on training shapes, then a fixed weight for
+  every run.
 
 ## Resolved
 
-- **Rotation axis:** x only, see [[decisions/0007 Rotate about the x axis]] (2026-10-31).
-- **Object split for set `C`:** the pilot split `c-pilot`, one held-out shape per family; R1 trains on
-  all 16 shapes, everything the students learn from uses the 12 training shapes, see
-  [[decisions/0008 Hold out one shape per family]] (2026-10-31). The object-selection patch is still
-  needed before D0.
-- **Axis contact-slot fix:** padded to 49, see [[decisions/0003 Pad axis contact slots to 49]]
-  (2026-10-28).
-- **Whether upstream `aug` matches the first proposal's P1** (depth with tactile in a separate branch):
-  moot, because the revised proposal dropped that experiment
-  ([[decisions/0004 Plan follows the revised proposal]], 2026-10-28).
-- **Vision dependencies on Python 3.8:** teachers run in a separate Python 3.11 environment
-  (`python-feat`), and the student ViT is our own code
-  ([[decisions/0006 Teachers run in a separate Python 3.11 environment]], 2026-10-28).
+- **What counts as success:** [[decisions/0011 Success and the main metric]] (2026-11-19).
+- **Camera rig and resolution:** [[decisions/0010 RGB camera at the depth camera's pose]] (2026-11-19).
+- **Frozen or fine-tuned encoder:** both, as Experiment 3 of [[project/Paper Plan]] (2026-11-19).
+- **Rotation axis:** x, [[decisions/0007 Rotate about the x axis]] (2026-10-31).
+- **Object split:** one held-out shape per family, [[decisions/0008 Hold out one shape per family]]
+  (2026-10-31).
+- **Axis contact-slot fix:** padded to 49, [[decisions/0003 Pad axis contact slots to 49]] (2026-10-28).
+- **Vision models on Python 3.8:** they run in a separate Python 3.11 environment,
+  [[decisions/0006 Teachers run in a separate Python 3.11 environment]] (2026-10-28).

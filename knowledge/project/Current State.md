@@ -1,140 +1,111 @@
 # Current State
 
-Updated: 2026-11-04
+Updated: 2026-11-19
 
 ## Current Objective
 
-Two threads:
+Produce the paper in [[project/Paper Plan]] (approved by the user on 2026-11-19) within 10 days and under
+$50 of rented GPUs, by 2026-11-29. Two headline questions:
 
-1. **Visual pretraining, started first at the user's request.** V5 (Theia-style distillation from DINOv2 +
-   CLIP into a ViT-Tiny) ran on the pilot images D2p, as a pipeline check
-   ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]).
-2. **The proposal's main path:** reach the point where the depth-and-tactile PointNet reference (P0)
-   exists. That needs R1 (privileged teacher), D0 (its demonstrations), P0 (upstream BC), and the D1
-   recorder pilot. Axis x and split `c-pilot` were chosen on 2026-10-31
-   ([[decisions/0007 Rotate about the x axis]], [[decisions/0008 Hold out one shape per family]]).
+1. Can an RGB-and-touch policy match the depth-and-touch policy?
+2. What does each kind of distillation contribute? Two sources are compared:
+   - pretraining the image encoder on vision models (DINOv2; DINOv2 + Depth Anything);
+   - copying the depth policy's actions, or its actions plus its 3D summary.
 
-Proposal: [[project/Proposal]]. Experiment list: [[experiments/Experiment Matrix]].
+How each step runs, and its status: [[experiments/Experiment Plan]]. Names follow the paper plan's
+Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the paper plan]].
 
 ## Active Work
 
-- **V5 on D2p: done** (2026-10-29). Run `20261029-032748-V5-enc-vitt-s0` finished 100 epochs: val main
-  0.283, test (held-out shapes) 0.286, flat from about epoch 50. The dataset, both feature caches and
-  the run are verified in GCS. Results: [[experiments/V5 DINOv2 and CLIP distillation]].
-  - Repeated on 2026-10-30 to watch it on W&B (`20261030-011801-V5-enc-vitt-s0`): every number is
-    identical, so training on this setup is deterministic and only new seeds measure variance.
-  - Seeds 1 and 2 (2026-10-30, `20261030-040609-V5-enc-vitt-s1`, `20261030-054453-V5-enc-vitt-s2`):
-    final val main 0.2839 ± 0.0005 over seeds 0–2, test 0.2866 ± 0.0005; the test–val gap (0.0027)
-    holds in every seed; best epochs 65, 81, 67 are noise. Recipe differences under about 0.002 on
-    this loss need more than one seed each.
-- **R1 cost estimate and reset patch: done** (2026-11-01, [[experiments/R1 Privileged teacher]]).
-  - The first estimate (instance `r1`, 6,235 env-steps/s at 8192 envs, about 117 h) was slow mostly
-    because of `r1`'s host CPU, a 2016 Xeon. Upstream's code runs at 15,627 env-steps/s on a 3090 with
-    an i7-13700K (instance `r1b`).
-  - Profiled with py-spy: `reset_idx` took 32% of the main thread. Patched (`ea47373`, `# dml:` in the
-    axis task): 22,533 env-steps/s on `r1b`, GPU 92% busy. Upstream's full budget (2.63 B steps)
-    now takes about 32.5 h, about $8.40.
-  - The patch leaves the simulation identical: `dml/sim/check_resets.py` compares it with upstream's
-    code from the same state (PASS, `20261101-051242-R1-check-resets`).
-  - The GPU now sets the pace, so pick a 3090 or faster with a fast CPU; `gpu list` shows CPU models.
-- **R1 full run: done** (2026-11-03 02:19Z, exit 0, 33.1 h, about $8.50; run
-  `20261101-171330-R1-full`, commit `4bb3074`, [[experiments/R1 Privileged teacher]]).
-  - Reward −26 → 204 (mean of the last 100 epochs), best epoch 214.6; still rising slowly at the end.
-  - Best checkpoint `nn/x-axis.pth` in the run's GCS folder; not yet promoted to
-    `pretrained/privteacher-axis-x-v1`.
-- **R1 evaluated as the paper does** (2026-11-03, `dml.stages.evaluate exp=R1`; 500 episodes of 50 s,
-  mean actions; runs `20261103-19*-R1-eval-*` and `20261103-200917-R1-eval-rotx180-s0`).
-  - CRR 208 and TTF 12.7 s over 3 seeds, against the paper's x-axis 985.9 and 45.1 s (0.21× and 0.28×).
-    The reward per second is 0.75× the paper's.
-  - Episodes end after about 2 turns whatever the object: by tilt 75%, by drift about 37%.
-  - Ends are tied to orientation: 80–83% fall within 0.15 turn of the identity start orientation coming
-    round again. That held after the start was rotated 180° (`task.env.initRotX`).
-  - The mechanism is open, so more of the same PPO may not help. Details:
-    [[experiments/R1 Privileged teacher]] (Evaluation).
-- **R1 per-step diagnostic** (2026-11-04, `evaluate.trace`; runs `20261104-21*-R1-trace-*`;
-  [[experiments/R1 Privileged teacher]], Per-step diagnostic).
-  - The observed quaternion is continuous, so at two turns it is back at +identity, the value every
-    training episode starts from; at one turn it is −identity.
-  - 80% of early ends fall between 1.8 and 2.1 turns, 6% near one turn. Rotation stalls before both.
-  - The policy reads q and −q differently: shown −q, it barely rotates (0.05 turns).
-  - Changing only the observed sign at 1.5 turns (`evaluate.obs_quat_wrap`) moves the failure there
-    (CRR 170). So no evaluation-time fix works; the fix is a retrain with random start orientations
-    or a sign-free orientation input. Not separated: the +identity value against the hand's state.
-- **Instances, all stopped (disk billed):**
-  - `trace`: RTX 3060, Quebec, $0.083/hr, Vast ID 59164494; launched 2026-11-04 for the diagnostic.
-  - `eval`: RTX 3060, South Korea, $0.083/hr, Vast ID 59006067; launched 2026-11-03 for the evaluation.
-    On 2026-11-04 its GPU had been rented by someone else, and the queued start was cancelled.
-  - `r1b`: RTX 3090 + i7-13700K, Colorado, $0.258/hr, Vast ID 58616953. On 2026-11-03 its GPU was rented
-    by someone else, and the queued start was cancelled. Its runs are in GCS.
-  - `dev` and `r1` were destroyed on 2026-11-01 at the user's request: their GPUs had been rented by
-    others, and their runs and the datasets are in GCS.
-  - Trap: after the seed queue finished (2026-10-30 07:23Z) `dev` idled 37 h (about $3.25), because the
-    agent's local watcher, which was to stop it, ended with the agent session. Fixed 2026-10-31:
-    `queue --stop-instance` (`infra/remote/bin/queue`) runs jobs one after another and then stops the
-    instance from the instance itself; tested on `dev` (`infra/docs/VALIDATION.md`). Use it for any
-    unattended run.
-- **Shared on GitHub** (2026-11-02): private `origin` `git@github.com:tom1484/synesthesia.git`, `main`
-  pushed. Collaborators work with their own logins on the owner's Vast team, bucket and W&B team. The
-  steps for both sides are in `infra/GUIDE.md` (Collaborators); `gpu gcs-setup --key-only` makes a
-  collaborator's own bucket-only key. Untested with a real second account so far.
-  - Waiting on the owner: create the Vast team, check the W&B plan allows invites, then add each
-    collaborator (GitHub, two GCS permissions, Vast and W&B invites).
-- **W&B in use** (2026-10-30). `dml.tracking` logs `dml` training curves to W&B whenever an API key is
-  installed, and TensorBoard always. Runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
-  Upstream training logs to W&B with `wandb_project=dml-final wandb_name={RUN_ID}` (R1, 2026-11-01).
-  Not yet tried: resuming a W&B run ([[architecture/modules/Infra Contract]], W&B).
-- **Image pushed** (2026-10-29): `py38-cu121-8a9790f078a1`, with the Python 3.11 feature-extraction
-  environment, is pinned in `infra/docker/IMAGE`; new instances get it. Pushes run from the user's
-  terminal: the agent's session can't read the Docker login from the macOS keychain.
-- The proposal was revised on 2026-10-28; experiment IDs were reassigned
-  ([[decisions/0004 Plan follows the revised proposal]]).
+- **Next: step 1, the compute check** for expert training: CPU and GPU use, more parallel environments,
+  a faster GPU, fewer updates.
+- **Then step 2, `expert-v2`:**
+  - first check how Robot Synesthesia avoids the two-turn failure, and choose the fix;
+  - test the fix with a short run, then retrain.
+  - The training scripts and configs for the later steps are written while it trains. Nothing that
+    needs `expert-v2` starts before it finishes.
+
+## Done so far
+
+- **`expert-v1`** ([[experiments/Expert]]):
+  - Trained 33.1 h on a fast-CPU RTX 3090 (run `20261101-171330-R1-full`, about $8.50), after a reset
+    patch that made training 1.44× faster with the simulation unchanged.
+  - Evaluated with the paper's protocol: reward per episode 208 against the paper's 986, survival
+    12.7 s against 45.1 s.
+  - Diagnosed: episodes end after about two turns, where the observed quaternion returns to its start
+    value. The fix needs a retrain.
+- **`expert-smoke`:** the 50-epoch smoke expert (`pretrained/privteacher-axis-x-smoke`).
+- **Encoder pilot** ([[experiments/Encoder pilot (DINOv2 and CLIP)]]):
+  - DINOv2 + CLIP copied into ViT-Tiny on 25,600 pilot images, 3 seeds.
+  - The pipeline works end to end: recording, feature caches, distillation, upload.
+  - Lessons: about 95 min per run on an RTX 3060; validation flattens at 18,000 images, so more images
+    are the lever; the seed spread is ±0.0005.
+- **Evaluation code:** `dml.stages.evaluate` runs the paper's protocol for any rl_games policy.
+- **Knowledge cleanup** (2026-11-19):
+  - The paper plan replaces the course proposal and the letter IDs.
+  - New decisions: [[decisions/0009 Plan follows the paper plan]],
+    [[decisions/0010 RGB camera at the depth camera's pose]],
+    [[decisions/0011 Success and the main metric]].
 
 ## Implementation Status
 
-- **Infra: working and validated** (Vast CLI path). See `infra/GUIDE.md` and `infra/docs/VALIDATION.md`.
-- **Axis teacher: works (R0 done).** Contacts padded to 49 slots
-  ([[decisions/0003 Pad axis contact slots to 49]]). The smoke checkpoint is promoted as
-  `pretrained/privteacher-axis-x-smoke` and drives the pilot recordings.
-- **`dml/` skeleton: built and tested** ([[plans/Experiment Code Layout]]).
-  - Built: data formats (sharded `.npy`, manifests, splits); the simulator image recorder and
-    `collect`; DINOv2/CLIP teachers and `extract`; ViT-Tiny/Small with Theia translators and
-    `train_encoder`.
-  - Stubs: policies, probes, DAgger, report.
-  - Built since: `dml.stages.evaluate`, the paper's protocol for any rl_games policy: CRR, TTF, end
-    causes and rotation. It doesn't define success yet. Diagnostics: a per-step trace and changes to
-    the observed quaternion (`evaluate.trace`, `obs_rot_x`, `obs_quat_wrap`).
-  - Built since: `dml.tracking` (TensorBoard + W&B), used by `train_encoder`.
-  - Tests: 64 pass and 4 skip under Python 3.8 (torch 2.3.1, wandb 0.24.2), checked 2026-11-04. Not
-    rerun under 3.11 (with transformers) since.
-- **Feature extraction:** a separate Python 3.11 environment, `python-feat`
-  ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]).
-- **Upstream distillation, checked in code:** collection plus offline BC only. No DAgger, no
-  in-simulation student evaluation, and the success counter never fires for axis rotation
-  ([[architecture/modules/Upstream Task and Distillation]]).
+- **Infra: working and validated** (Vast CLI path); see `infra/GUIDE.md` and `infra/docs/VALIDATION.md`.
+  - `queue --stop-instance` runs jobs in a row and stops the instance itself. Use it for every
+    unattended run.
+  - Collaborator setup is documented in `infra/GUIDE.md` (Collaborators) and not tested with a second
+    account. Waiting on the owner: the Vast team and the invites.
+- **Upstream patches** (`# dml:`): axis contact slots padded to 49; the reset patch; an optional start
+  rotation about x. List: [[architecture/modules/Upstream Task and Distillation]].
+- **`dml/`** ([[plans/Experiment Code Layout]]):
+  - Built:
+    - data formats and splits;
+    - the image recorder and `collect`;
+    - DINOv2 and CLIP feature extraction (`extract`, in `python-feat`);
+    - ViT-Tiny/Small with Theia translators and `train_encoder`;
+    - `evaluate`;
+    - `tracking` (TensorBoard and W&B).
+  - To build:
+    - the policy camera with fixed colors;
+    - the object-selection patch;
+    - Depth Anything features;
+    - wrappers for upstream's `collect` and BC trainer;
+    - RGB policy training with the 3D-summary loss;
+    - probes and the representation analysis;
+    - camera shifts at evaluation;
+    - the report.
+  - Config and run names still use the old labels (`dml/cfg/exp/R1.yaml`, `D2p.yaml`, `V5.yaml`).
+    Rename them when the new configs are written.
+  - Tests: 64 pass and 4 skip under Python 3.8 (checked 2026-11-04).
+- **W&B:** runs go to `cchen3011-georgia-institute-of-technology/dml-final`.
+- **Image:** `py38-cu121-8a9790f078a1`, pinned in `infra/docker/IMAGE`.
 
-## Relevant Research
+## Instances and budget
 
-- [[project/Proposal]]: hypotheses, research questions, recipes V0–V4, policy experiments P0–P4.
-- [[papers/Theia]]: Theia's recipe as its code implements it, and what V5 changes.
+- **Vast lists no instances** under the configured API key (checked 2026-11-19).
+  - The local registry still names `eval`, `r1b` and `trace`, which `gpu status` shows as `gone?`.
+  - Their runs are in GCS.
+  - Account credit: $25.00. Either the instances were destroyed, or the CLI key now acts on another
+    account, such as a Vast team. The user should confirm.
+- **Spent since 2026-11-19:** $0 of the $50 budget.
 
 ## Open Questions
 
-The ones that block next steps, in order:
+In the order they block work ([[project/Open Questions]]):
 
-1. What counts as success, needed before any evaluation.
-2. Camera rig and RGB resolution, including Isaac Gym's random link colors.
-3. Frozen or fine-tuned encoder during BC, needed before P1.
-
-Details: [[project/Open Questions]].
+1. How to stop the expert failing after two turns.
+2. Whether expert training can run faster for the same money.
+3. The RGB camera's field of view, colors and recording cost.
 
 ## Next Actions
 
-1. Decide whether R1 is good enough to drive D0, which is well below the paper (see above).
-   - The diagnostic points at training: retrain with random start orientations
-     (`useInitRandomRotation`) or a sign-free orientation input, about 33 h and $8.50. Or accept
-     about two turns per episode for D0.
-   - Then promote the chosen checkpoint to `pretrained/privteacher-axis-x-v1`.
-2. Patch object selection, collect D0, and train P0 with the upstream trainer, using wrappers that
-   redirect outputs. Write `dml.sim.evaluate` with the success definition, and evaluate P0 on held-out
-   objects.
-3. Record D2 with R1 (or P0) driving and the chosen split. Rerun V5 there, and V0–V2 per the proposal.
+1. **Step 1, compute check:** CPU and GPU use in `expert-v1`'s stored runs, then short timing runs
+   (16,384 environments; an RTX 4090) to choose step 2's machine and length.
+2. **Step 2:** check Robot Synesthesia's paper and code for the two-turn fix, run a short test, then
+   start `expert-v2` under `queue --stop-instance`.
+3. **While it trains:**
+   - the policy camera and fixed colors, and the cost measurement (step 3, with `expert-v1` driving);
+   - the object-selection patch;
+   - the `collect` and BC wrappers;
+   - Depth Anything features;
+   - RGB policy training with the 3D-summary loss;
+   - new configs under the new names.

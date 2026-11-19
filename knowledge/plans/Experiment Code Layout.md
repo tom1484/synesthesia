@@ -7,10 +7,10 @@ Status: **skeleton implemented** (2026-10-29). Built and run so far:
 - the ViT student with Theia translators, and `train_encoder`;
 - CPU tests.
 
-Policies, probes, DAgger, evaluation and the report are still stubs. The code is the authority on
-details; this note keeps the conventions. Revised for the revised proposal in
-[[decisions/0004 Plan follows the revised proposal]]. Rationale and rejected alternatives:
-[[decisions/0001 Experiment code organization]]. Experiment list: [[experiments/Experiment Matrix]].
+Built since: `evaluate` (2026-11-03). Policies, probes and the report are still stubs. The code is the
+authority on details; this note keeps the conventions. Revised on 2026-11-19 for [[project/Paper Plan]]
+([[decisions/0009 Plan follows the paper plan]]). Rationale and rejected alternatives:
+[[decisions/0001 Experiment code organization]]. Steps and names: [[experiments/Experiment Plan]].
 Infra contract this plan depends on: [[architecture/modules/Infra Contract]].
 
 This plan defines where experiment code lives, how stages hand work to each other, and where every
@@ -22,7 +22,8 @@ when work on it starts.
 1. **Upstream stays where it is.** `isaacgymenvs/`, `rl_games/`, `distillation/`, `scripts/` and
    `assets/` are patched only for things that cannot live outside them:
    - the axis contact-count fix (done);
-   - RGB capture at 224 × 224 with a configurable camera rig;
+   - the RGB policy camera, 224 × 224 at the depth camera's pose, with fixed realistic colors
+     ([[decisions/0010 RGB camera at the depth camera's pose]]);
    - choosing which objects of set `C` each environment gets, for the object split and per-object
      evaluation.
 
@@ -39,7 +40,7 @@ when work on it starts.
    snapshot and GCS upload. Local debugging runs go to the git-ignored, never-synced `./runs/`.
 6. **One config system.** We use Hydra, as upstream does. Each experiment condition is a config file.
 7. **Two Python environments, one package.** Everything next to Isaac Gym (recording, encoder and
-   policy training, DAgger, evaluation) runs in the image's Python 3.8 / PyTorch 2.3.1 environment
+   policy training, evaluation) runs in the image's Python 3.8 / PyTorch 2.3.1 environment
    with no added packages; the student ViT is our own code for that reason. Foundation-model teachers
    run only in `extract`, in the Python 3.11 environment `python-feat`
    ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]). All of `dml` stays
@@ -64,58 +65,57 @@ synesthesia/
 │   │   ├── env.py               composes upstream's Hydra config, builds the task       (built)
 │   │   ├── driver.py            runs an rl_games checkpoint (the privileged teacher)    (built)
 │   │   ├── cameras.py           RGB rig added after task creation; random look-at views (built);
-│   │   │                        fixed view A, view B, evaluation perturbations          (later)
+│   │   │                        policy camera at the depth pose, fixed colors, shifts   (later)
 │   │   ├── record.py            pretraining-image recorder                              (built)
-│   │   ├── dagger.py            RGB policy drives, P0 labels -> a new paired dataset version
-│   │   └── evaluate.py          fixed evaluation episodes -> metrics + episodes.jsonl
+│   │   └── evaluate.py          the paper's protocol -> metrics + episodes.jsonl        (built)
 │   ├── teachers/                frozen teachers; feature-extraction environment only
 │   │   ├── base.py              same 224x224 input for every teacher, own mean/std only (built)
 │   │   ├── dinov2.py, clip.py                                                           (built)
-│   │   └── sam.py, depth_anything.py                                                    (V3, V4)
+│   │   └── depth_anything.py                                                            (later)
 │   ├── encoders/
 │   │   ├── vit.py               ViT-Tiny/Small, HF-ViT architecture and init, uint8 in  (built)
 │   │   ├── translators.py       Theia light-conv heads                                  (built)
 │   │   ├── student.py           encoder + translators (Theia's RobotVisionFM)           (built)
-│   │   └── (later)              reconstruction decoder (V1), tokens -> 256-d, two-view fusion
-│   ├── policies/                depth_ref.py (P0 actions + 256-d PointNet feature), rgb.py (later)
-│   ├── losses/distill.py        Theia cos/smooth-L1 loss (built); BC, PointNet-feature, recon (later)
+│   │   └── (later)              patch features -> 256-d compression
+│   ├── policies/                depth_ref.py (depth-policy actions + 3D summary), rgb.py (later)
+│   ├── losses/distill.py        Theia cos/smooth-L1 loss (built); BC and 3D-summary losses (later)
 │   ├── probes/                  held-out geometry probes (later)
 │   ├── stages/                  one entry point per stage (table below); _main.py composes the config
 │   ├── report/                  metrics.json -> tables and figures (later)
 │   └── cfg/
 │       ├── config.yaml          defaults for every stage (collect/extract/distill, wandb)
 │       ├── task/ cameras/ splits/ driver/ teachers/ encoder/
-│       └── exp/                 one file per condition: D2p.yaml, V5.yaml so far
+│       └── exp/                 one file per step; still R1.yaml, D2p.yaml, V5.yaml (rename)
 └── tests/                       CPU tests (no Isaac Gym, no GPU); see "Running the tests"
 ```
 
 `dml/sim/` wraps the upstream task (`isaacgymenvs.make(...)`) rather than copying it.
-`dml/policies/depth_ref.py` loads P0 with rl_games and reads the PointNet feature from the network's
-`pc_encoder`, so it needs no upstream patch. It applies the BC trainer's padded-point replacement, so P0
-sees inputs like those it was trained on (see [[architecture/modules/Upstream Task and Distillation]]).
+`dml/policies/depth_ref.py` loads the depth policy with rl_games and reads its 3D summary (the PointNet
+feature) from the network's `pc_encoder`, so it needs no upstream patch. It applies the BC trainer's
+padded-point replacement, so the depth policy sees inputs like those it was trained on (see [[architecture/modules/Upstream Task and Distillation]]).
 
 ## Pipeline stages
 
-Each `dml` stage runs as `python -m dml.stages.<stage> exp=<ID> [overrides]` (`python-feat -m …` for
+Each `dml` stage runs as `python -m dml.stages.<stage> exp=<name> [overrides]` (`python-feat -m …` for
 `extract`). `dml/stages/_main.py` composes `dml/cfg` with Hydra's compose API, so Hydra creates no
 output directories, then writes `config.yaml`, `inputs.json` and `metrics.json` to the run's artifacts.
 
 | Stage | Needs Isaac Gym | Reads | Writes |
 | --- | --- | --- | --- |
-| privileged teacher RL (R1) | yes | — | run checkpoint, promoted to `pretrained/privteacher-axis-<ax>-v<N>` |
-| upstream `collect` (D0) | yes | privileged teacher | `datasets/axis-<ax>-demo-v<N>` |
-| upstream BC (P0) | yes (creates the environment but never steps it) | demonstrations | run checkpoint, promoted to `pretrained/depthref-axis-<ax>-v<N>` |
-| `collect` | yes | driving policy (P0; R1 for the pilot), camera rig, object split | `datasets/axis-<ax>-pilot`, `-img-v<N>`, `-paired-v<N>` |
+| expert RL | yes | — | run checkpoint, promoted to `pretrained/expert-v<N>` |
+| upstream `collect` | yes | expert | `datasets/expert-demos-v<N>` |
+| upstream BC (depth policy) | yes (creates the environment but never steps it) | demonstrations | run checkpoint, promoted to `pretrained/depth-policy-v<N>` |
+| `collect` | yes | driving policy (expert for images, depth policy for paired data), camera rig, object split | `datasets/pretrain-images-v<N>`, `datasets/paired-data-v<N>` |
 | `split` | no | dataset | `splits.json` inside the dataset, from `cfg/splits/`, written **before** any teacher feature |
 | `extract` | no (GPU; run with `python-feat`) | image dataset, `pretrained/hf` | `datasets/<base>.<teacher>-<variant>` feature caches, each with `stats.npz` |
-| `train_encoder` | no | image dataset + feature caches | run checkpoint, promoted to `pretrained/enc-V<k>-<arch>-v<N>` |
+| `train_encoder` | no | image dataset + feature caches | run checkpoint, promoted to `pretrained/enc-<recipe>-v<N>` (`enc-dino`, `enc-dino-da`, `enc-dino-da-vits`) |
 | `probe` | no | encoder + held-out objects | `artifacts/metrics.json` |
-| `train_policy` | no | paired dataset, encoder (none for V0) | run checkpoint, promoted for reuse |
-| `dagger` | yes | RGB policy, P0, camera rig | the next paired dataset version |
-| `evaluate` | yes | policy (+ encoder) or P0, camera rig, eval split | `artifacts/metrics.json`, `artifacts/eval/episodes.jsonl` |
+| `train_policy` | no | paired dataset, encoder (none for `enc-none`), target (`act` or `act-3d`), frozen or not | run checkpoint, promoted for reuse |
+| `evaluate` | yes | any policy, camera rig (and shift), eval split | `artifacts/metrics.json`, `artifacts/eval/episodes.jsonl` |
 
-R1, D0 and P0 use upstream `isaacgymenvs/train.py` and `isaacgymenvs/train_distillation.py`. Each gets
-a wrapper script with its outputs redirected (see Traps).
+The expert, `expert-demos` and the depth policy use upstream `isaacgymenvs/train.py` and
+`isaacgymenvs/train_distillation.py`. Each gets a wrapper script with its outputs redirected (see
+Traps).
 
 ## Run outputs (infra layout)
 
@@ -150,31 +150,36 @@ config plus the image, GPU and commit from infra's `metadata/run.json`. A resume
 run. W&B failing to start never stops a run. `metrics.json` stays the record of results; W&B is for
 watching.
 
-**Run names** follow `<EXP>-<stage>[-<variant>]-s<seed>`. The encoder and its architecture are part of
-the variant, and collection workers use `-w<k>` in place of a seed. Examples: `R1-rl-s0`, `P0-bc-s0`,
-`D3-collect-w0`, `V2-enc-vitt-s0`, `V2-probe-vitt-s0`, `P1-train-V2-s0`, `P2-eval-V2-camshift-s1`,
-`P4-train-V2-vits-s0`.
+**Run names** follow `<stage>_<thing>_s<seed>[_<variant>]`, with `_w<k>` in place of the seed for
+recording workers ([[project/Paper Plan]], Appendix A). Examples: `train_expert-v2_s0`,
+`collect_expert-demos_w0`, `train_depth-policy_s0`, `extract_pretrain-images_dinov2`,
+`train_enc-dino-da_s0`, `probe_enc-dino-da_s0`, `train_rgb_dino-da_act-3d_s1`,
+`eval_rgb_dino-da_act-3d_s1_shift-2cm`. Runs before 2026-11-19 use the old letter labels (`R1-full`,
+`V5-enc-vitt-s0`).
 
 ## Datasets and frozen models
 
 Names in GCS and on the instance cache are flat, because infra `data pull NAME` always moves a whole name.
 
 - **Recordings** are sharded by complete trajectory, and every step carries env, trajectory and object IDs.
-  - **`axis-<ax>-demo-v<N>`:** P0's demonstrations, in upstream's format
+  - **`expert-demos-v<N>`:** the expert's demonstrations for the depth policy, in upstream's format
     (`teacher_batch_<worker>_<i>.pt` = observation vector, actions, sigmas, 808-point cloud). `data push`
     copies `.pt` files; only code sync excludes them.
-  - **`axis-<ax>-img-v<N>`:** pretraining images. RGB (uint8, 224 × 224) over randomized viewpoints,
+  - **`pretrain-images-v<N>`:** pretraining images. RGB (uint8, 224 × 224), half at the policy
+    camera's pose and half over randomized viewpoints,
     with camera position, look-at point and FOV, object ID and pose, fingertip positions, joint
     positions and tactile activations (`dml/data/schema.py` `IMAGES`). Positions are in the env frame.
-  - **`axis-<ax>-paired-v<N>`:** policy data with P0 driving:
-    - RGB from view A (and view B), with camera parameters;
+  - **`paired-data-v<N>`:** policy data with the depth policy driving:
+    - RGB from the policy camera, with camera parameters;
     - the 808 × 6 point cloud;
     - the 340-d observation vector, which contains the tactile activations;
-    - P0's action mean and sigma, and its 256-d PointNet feature;
+    - the depth policy's action mean and sigma, and its 256-d 3D summary (stored, since the touch
+      points are random each step);
     - object ID and pose.
-  - **DAgger rounds** write new paired versions. Nothing is ever appended to a pushed dataset.
-- **Feature caches:** `<recording>.<teacher>-<variant>`, for example `axis-x-img-v1.dinov2-vits14` or
-  `axis-x-img-v1.sam-vitb`.
+  - Nothing is ever appended to a pushed dataset.
+- **Feature caches:** `<recording>.<teacher>-<variant>`, for example `pretrain-images-v1.dinov2-l14`
+  or `pretrain-images-v1.depth-anything-v2-l`. The pilot's are `axis-x-img-pilot.dinov2-l14` and
+  `.clip-l14`.
 - **Every dataset directory** has `MANIFEST.json` (producing run ID, config, git commit, counts, schema
   version) and, for recordings, `splits.json`.
 - **Writes:** producing stages write straight into `/workspace/datasets/<name>/`, then the dataset is
@@ -183,7 +188,7 @@ Names in GCS and on the instance cache are flat, because infra `data pull NAME` 
   `/workspace/pretrained/<name>/` with `PROVENANCE.json` (source run ID, checkpoint path, commit,
   headline metrics), then pushed with `data push <name> --pretrained`. Downstream configs refer to that
   name, never to a run directory.
-- **External weights** (DINOv2, SAM, Depth Anything) are cached under `/workspace/pretrained/hf`
+- **External weights** (DINOv2, Depth Anything) are cached under `/workspace/pretrained/hf`
   (`HF_HOME` / `TORCH_HOME`), so new instances pull them from GCS instead of the internet.
 
 **Shard format** (`dml/data/shards.py`):
@@ -195,10 +200,11 @@ Names in GCS and on the instance cache are flat, because infra `data pull NAME` 
 
 ## Experiment definitions vs. knowledge
 
-- `dml/cfg/exp/<ID>.yaml` is the executable definition of a condition. It composes the `task`,
-  `cameras`, `splits`, `data`, `teacher`, `encoder`, `policy` and `eval` config groups.
-- `knowledge/experiments/<ID> ….md` holds the design, the canonical run IDs, the results and the
-  interpretation. [[experiments/Experiment Matrix]] maps one to the other.
+- `dml/cfg/exp/<name>.yaml` is the executable definition of a step. It composes the `task`,
+  `cameras`, `splits`, `data`, `teacher`, `encoder`, `policy` and `eval` config groups. The RGB policy
+  conditions are overrides of one step (`encoder=…`, `target=…`, `freeze=…`), not separate files.
+- `knowledge/experiments/` holds the step-by-step plan, designs, canonical run IDs, results and their
+  interpretation. [[experiments/Experiment Plan]] maps steps to configs and names.
 
 ## Traps (infra and upstream)
 
@@ -211,13 +217,11 @@ Names in GCS and on the instance cache are flat, because infra `data pull NAME` 
   `ckpt` never uploads these. Every wrapper must redirect them to `{CKPT_DIR}` or
   `/workspace/datasets/<name>`.
 - **`metadata/` belongs to infra.** Stages write only to `CKPT_DIR` and `OUT_DIR/artifacts/`.
-- **The image is Python 3.8** and pinned (NumPy 1.20.3, PyTorch 2.3.1). The ViT student must run in it
-  (principle 7). DINOv2, SAM and Depth Anything need new packages, so either change the image (edit
-  `infra/docker/requirements.in`, run `lock.sh`, then `gpu image build --push`) or run `extract`
-  elsewhere. Python 3.8 limits which versions work.
-- **Upstream `fetch_imagined_pointcloud` loops over environments in Python.** Every step that needs P0's
-  point cloud (D0, D3, DAgger, P0 evaluation) builds robot and tactile points on the CPU, so measure
-  throughput before sizing datasets.
+- **The Isaac Gym environment is Python 3.8** and pinned (NumPy 1.20.3, PyTorch 2.3.1). The ViT
+  student must run in it (principle 7). The vision models run only in `python-feat` (Python 3.11).
+- **Upstream `fetch_imagined_pointcloud` loops over environments in Python.** Every step that needs the
+  depth policy's point cloud (`expert-demos`, `paired-data`, the depth policy's evaluation) builds
+  robot and tactile points on the CPU, so measure throughput before sizing datasets.
 - **Upstream picks each environment's object at random** when the environment is created, and has no
   option to choose. The object split and per-object evaluation need the object-selection patch.
 - **Upstream's `successes` counter never fires for axis rotation**, so `consecutive_successes` is always
@@ -228,8 +232,9 @@ Names in GCS and on the instance cache are flat, because infra `data pull NAME` 
   the graphics device; upstream's own `task.task.enableCameraSensors` does not.
 - **Upstream's config composes only with Hydra 1.1 rules** (`version_base="1.1"` in `dml.sim.env`).
 - **Task position tensors are already env-local**, like camera poses. Don't subtract env origins.
-- **Isaac Gym draws the hand and arm links in random colors**, different in every env (visible in
-  D2p's preview). It acts as color randomization; nothing sets it on purpose.
+- **Isaac Gym draws the hand and arm links in random colors**, different in every env (visible in the
+  pilot images' preview). Nothing sets it on purpose. The policy camera work replaces it with fixed
+  colors ([[decisions/0010 RGB camera at the depth camera's pose]]).
 - **Upstream `train.py` names its W&B project itself** (`wandb_project`, default `isaacgymenvs`), which
   overrides infra's `WANDB_PROJECT`. Upstream runs that should log need
   `wandb_activate=True wandb_project=$WANDB_PROJECT wandb_name={RUN_ID}`.
@@ -255,6 +260,6 @@ skipped, then 62 passed and 1 skipped.
 - `dml.paths` resolves correctly with and without the `MLINFRA_*` variables.
 - Round trip through the shard writer and reader, and splits assign each trajectory and object to
   exactly one split.
-- Smoke: `train --name D1-collect-smoke -- python -m dml.stages.collect …` on an instance produces a
+- Smoke: `train --name collect_paired-data_smoke -- python -m dml.stages.collect …` on an instance produces a
   dataset whose manifest and shapes match `schema.py`, with run artifacts uploaded by `ckpt`.
 - `git status` stays clean after a full local debug run, because no outputs land in tracked paths.

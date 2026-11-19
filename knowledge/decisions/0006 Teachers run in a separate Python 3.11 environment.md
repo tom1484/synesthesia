@@ -5,14 +5,14 @@ Python 3.8" question in [[project/Open Questions]].
 
 ## Decision
 
-- **Teachers in their own environment.** Frozen teachers (DINOv2, CLIP; later SAM, Depth Anything) run
-  only in the `extract` stage, inside a second environment in the instance image:
+- **Teachers in their own environment.** Frozen vision models (DINOv2, Depth Anything; CLIP for the
+  pilot) run only in the `extract` stage, inside a second environment in the instance image:
   - location: `/opt/conda/envs/feat`, called as `python-feat`;
   - contents: Python 3.11, PyTorch 2.5.1 with CUDA 12.1, transformers 4.46.3, hydra-core 1.3.2;
   - lockfiles: `infra/docker/feat-environment.yml`, `feat-requirements.in` and `locks-feat/`, re-locked
     with `infra/docker/lock.sh feat`.
 - **The student ViT is our own code** (`dml/encoders/vit.py`). Everything that runs next to Isaac Gym
-  (recording, encoder and policy training, DAgger, evaluation) stays in the Python 3.8 environment with
+  (recording, encoder and policy training, evaluation) stays in the Python 3.8 environment with
   no new packages.
 - **Stages talk only through datasets.** Feature caches are datasets (`<recording>.<teacher>`), so the
   two environments never import each other's code paths. The `dml` package imports cleanly in both;
@@ -24,7 +24,7 @@ Python 3.8" question in [[project/Open Questions]].
   once and cached, as Theia does, so they never have to share a process with the simulator.
 - **The Isaac Gym environment stays as validated.** Adding transformers to it would mean old versions
   (the last ones supporting 3.8) and a re-lock of a working environment.
-- **Later teachers need a recent transformers anyway.** Newer SAM and Depth Anything ports require
+- **Later teachers need a recent transformers anyway.** Newer Depth Anything ports require
   Python ≥ 3.9.
 
 ## Rejected alternatives
@@ -42,5 +42,3 @@ Python 3.8" question in [[project/Open Questions]].
   `infra/docker/IMAGE`. The tag differs from the first local build (`62a04f3fc37b`) because the W&B
   tools changed `infra/remote/`, which is part of the image. The push had to run from the user's
   terminal: the agent's session can't read the Docker login from the macOS keychain.
-- **`dev`** was launched from the previous image. The same environment was installed there from
-  `locks-feat/` at the same path.

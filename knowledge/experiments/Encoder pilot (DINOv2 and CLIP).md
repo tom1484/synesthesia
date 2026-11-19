@@ -1,14 +1,18 @@
-# V5 DINOv2 and CLIP distillation
+# Encoder pilot (DINOv2 and CLIP)
 
-Theia-style visual pretraining from DINOv2 + CLIP into a from-scratch ViT-Tiny. It is not one of the
-proposal's recipes ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]). Method:
-[[papers/Theia]]. Matrix row: [[experiments/Experiment Matrix]] V5.
+`enc-pilot-dino-clip`: Theia-style pretraining that copies DINOv2 + CLIP into a from-scratch ViT-Tiny,
+on the pilot images `pretrain-images-pilot`. It was a **pipeline check**, run before the plan was
+settled. CLIP is not part of [[project/Paper Plan]], and the pilot images differ from the planned ones
+(random link colors, random viewpoints only, `expert-smoke` driving). So only the lessons carry over,
+not the numbers ([[decisions/0009 Plan follows the paper plan]]). Old labels, kept in run IDs and
+config names: V5 for the encoder, D2p for the images. Method: [[papers/Theia]]. The planned encoders
+are step 7 of [[experiments/Experiment Plan]].
 
 ## Design
 
 | Part | Setting | Where |
 | --- | --- | --- |
-| Images | D2p, `datasets/axis-x-img-pilot`: 25,600 renders, 224 × 224, random viewpoints, R0 smoke teacher driving | `dml/cfg/exp/D2p.yaml`, `dml/cfg/cameras/pretrain_random.yaml` |
+| Images | `pretrain-images-pilot`, `datasets/axis-x-img-pilot`: 25,600 renders, 224 × 224, random viewpoints, `expert-smoke` driving | `dml/cfg/exp/D2p.yaml`, `dml/cfg/cameras/pretrain_random.yaml` |
 | Split | `c-pilot` (the object split since 2026-10-31, [[decisions/0008 Hold out one shape per family]]): 4 held-out shapes (test 6,500), val 5% of training trajectories (933), train 18,167 | `dml/cfg/splits/c_pilot.yaml` |
 | Teachers | `facebook/dinov2-large`, `openai/clip-vit-large-patch14`; last hidden state, 16 × 16 × 1024 each, same unresized image | `dml/teachers/` |
 | Student | ViT-Tiny/16 (5.52 M), random init | `dml/encoders/vit.py` |
@@ -17,15 +21,15 @@ proposal's recipes ([[decisions/0005 Start pretraining with DINOv2 and CLIP]]). 
 | Optimizer | AdamW, lr 2e-3 × 128 / 512 = 5e-4, wd 0.01, 10% linear warmup then constant, bf16 autocast | `dml/stages/train_encoder.py` |
 | Length | 100 epochs, batch 128 | `dml/cfg/config.yaml` `distill` |
 
-**What counts as a result:** nothing yet. D2p uses a barely trained driving policy (the split was a
-placeholder then and has since been adopted), so V5 on D2p checks the pipeline. It is also a first look at whether the student can match
-the teachers on held-out shapes (test loss compared with val loss).
+**What counts as a result:** nothing. The pilot images come from a barely trained driving policy, so
+this run checks the pipeline. It is also a first look at whether the student can match the teachers on
+held-out shapes (test loss compared with val loss).
 
 ## Runs
 
 | Run | What | Outcome |
 | --- | --- | --- |
-| `20261029-025350-D2p-collect-w0` | record D2p (256 envs × 100 frames, every 8 steps) | done in 381 s, about 600 env-steps/s on an RTX 3060; dataset pushed and verified (3.86 GB) |
+| `20261029-025350-D2p-collect-w0` | record the pilot images (256 envs × 100 frames, every 8 steps) | done in 381 s, about 600 env-steps/s on an RTX 3060; dataset pushed and verified (3.86 GB) |
 | `20261029-030640-V5-extract` | DINOv2 and CLIP caches, float32 compute with TF32 | done in 21 min (about 40 images/s per teacher); caches `axis-x-img-pilot.dinov2-l14` and `.clip-l14`, 13 GB each |
 | `20261029-032748-V5-enc-vitt-s0` | ViT-Tiny distillation, 100 epochs | done 2026-10-29 in 93 min, exit 0; final val main 0.283, test main 0.286; best val 0.2825 at epoch 65 (`best.pth`). Checkpoints, TensorBoard, log and `metrics.json` in GCS |
 | `20261030-011801-V5-enc-vitt-s0` | the same run again (same config, seed and caches), logged to W&B | done 2026-10-30 in 101 min, exit 0; every logged number identical to the run above (see Repeat). In GCS like the first; curves on W&B: [dml-final/20261030-011801-V5-enc-vitt-s0](https://wandb.ai/cchen3011-georgia-institute-of-technology/dml-final/runs/20261030-011801-V5-enc-vitt-s0) |
@@ -44,8 +48,8 @@ Losses are distances (lower is better): `main` = 0.9 · (1 − cos) + 0.1 · smo
 
 - **Curve:** val main 0.688 after epoch 1, 0.365 at 10, 0.316 at 20, 0.296 at 30, 0.284 at 50, then
   flat within ±0.001 to epoch 100. Training loss kept falling, so a train–val gap of about 0.05 opened
-  while val stood still. On these 18k images val stops improving at about epoch 50; more images (D2),
-  not more epochs, is the next lever.
+  while val stood still. On these 18k images val stops improving at about epoch 50; more images (the planned
+  `pretrain-images`), not more epochs, is the next lever.
 - **Best epoch:** 65, at 0.28248. Epoch 84 (0.28251) and 81 (0.28258) are within 0.0001 of it; the
   4-decimal log can't separate them, W&B's full-precision history of the repeat does.
 - **Held-out shapes cost almost nothing:** test is slightly below val for the first seven epochs, then
