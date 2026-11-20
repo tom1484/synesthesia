@@ -141,4 +141,7 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   every hand body with random colors whenever a `color` key existed, the source of the random link
   colors ([[decisions/0010 RGB camera at the depth camera's pose]]).
 
-Planned: a vectorized `fetch_imagined_pointcloud` ([[project/Current State]]).
+- `isaacgymenvs/tasks/base/vec_task.py` `fetch_imagined_pointcloud`: `task.env.vectorImaginedPc` samples
+  every env at once with `isaacgymenvs/utils/imagined_pc.py` (pure torch). Equal to upstream's loop in
+  distribution, not bit for bit; same point order, tip-link transform, touch box and padding. Default off;
+  CPU-tested only so far ([[project/Current State]]).

@@ -668,6 +668,17 @@ class VecTask(Env):
     
     def fetch_imagined_pointcloud(self):
         all_rb_states = gymtorch.wrap_tensor(self.gym.acquire_rigid_body_state_tensor(self.sim)).reshape(self.num_envs, -1, 13)
+        # dml: task.env.vectorImaginedPc samples every env at once on the device (utils/imagined_pc.py),
+        # equal in distribution to the loop below. Links and sensors come from env 0's arm-hand actor,
+        # the same asset in every env.
+        if self.cfg["env"].get("vectorImaginedPc", False):
+            if getattr(self, "_imagined_pc", None) is None:
+                from isaacgymenvs.utils.imagined_pc import ImaginedPointCloud
+                meshes = {name: (np.asarray(m.vertices), np.asarray(m.triangles)) for name, m in self.meshes.items()}
+                rb_dict = self.gym.get_actor_rigid_body_dict(self.envs[0], self.arm_hands[0])
+                self._imagined_pc = ImaginedPointCloud.from_rigid_bodies(
+                    rb_dict, meshes, list(self.contact_sensor_names), self.device)
+            return self._imagined_pc(all_rb_states, self.obs_buf[:, 45:61])
         all_pc = []
         fsr_pc = []
         for i in range(self.num_envs):

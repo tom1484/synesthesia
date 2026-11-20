@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-20 17:20 UTC
+Updated: 2026-11-20 19:00 UTC
 
 ## Current Objective
 
@@ -24,14 +24,21 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
     09:30 UTC on 2026-11-21, then the instance stops itself.
   - Training reward has plateaued at roughly 900–1,000 since epoch ~3,700 (6,300: 984; `expert-v1`
     ended at 205). Periodic checkpoints `last_x-axis_ep_<E>_rew_<R>.pth` every 100 epochs are in GCS.
-  - **Not done yet:** evaluating its checkpoints. The user wants to see before any early stop.
-- **Point-cloud mode is too slow to record with** (the blocker for steps 4, 5, 8):
+  - **Checkpoints evaluated** (paper protocol, [[experiments/Expert]] "`expert-v2` checkpoint evaluation"):
+    CRR 987.5 at epoch 5,000, 1,031.5 at 7,000, 1,031.3 at 7,500 (paper 985.9); TTF 42.9 s (paper
+    45.1); 9.5 turns per episode. Flat from 7,000 to 7,500. **Waiting on the user's decision to stop
+    early or let it finish.**
+- **Point-cloud mode is too slow to record with** (the blocker for steps 4, 5, 8). A vectorized
+  version is written and CPU-tested, not yet run on a GPU (see below):
   - 175 env-steps/s at 256 envs on a 3090 (159 with the RGB camera), so 5.12 M demonstrations would
     take about 8 h.
   - Cause: upstream's `fetch_imagined_pointcloud` (`isaacgymenvs/tasks/base/vec_task.py`) loops over
     envs in Python. Per env it deep-copies 21 Open3D link meshes, transforms them and samples 8 points
     each, then draws touch points with `random`.
-  - **Planned fix (not started):** a `# dml:` vectorized version on the GPU, enabled by a task flag.
+  - **Fix, written:** `isaacgymenvs/utils/imagined_pc.py` (pure torch), switched on in
+    `fetch_imagined_pointcloud` by `task.env.vectorImaginedPc=True` (default off). Tests:
+    `tests/test_imagined_pc.py` (transforms, area weighting, touch layout; an Open3D comparison on the
+    real STL meshes skips where Open3D won't load, which includes this Mac). Not yet in `task/axis_x_pc`.
     - Sample each link's mesh in its own frame (area-weighted triangles, barycentric points), then apply
       the link pose. A rigid transform keeps the uniform-by-area distribution, so this matches upstream
       in distribution, not bit for bit.
@@ -98,14 +105,14 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **Evaluate `expert-v2` checkpoints and report to the user** before any early stop.
-   - Use epochs such as 3,000, 5,000 and the latest, on a cheap GPU (e.g. restart `work`):
-     `infra/smoke/eval_teacher_ckpt.sh 20261120-082510-train_expert-v2_s0 <EPOCH> 'evaluate.overrides=["task.env.hideObjectRot=True"]'`
-     in a `queue --stop-instance` job file. It pulls the run with `ckpt pull`; checkpoints are 7 MB
-     each, about 1.4 GB in all.
-   - Compare turns per episode, CRR and survival with the paper (986, 45.1 s).
-2. **Vectorize `fetch_imagined_pointcloud`** as planned above; check it statistically against
-   upstream (per-link point means and spreads, touch-point boxes) on a GPU, then re-measure speed.
+1. **User decides whether to stop `expert-v2` early** (evaluated above; done, and $0.10). To evaluate
+   later epochs: `infra/smoke/eval_teacher_ckpt.sh 20261120-082510-train_expert-v2_s0 <EPOCH>
+   'evaluate.overrides=["task.env.hideObjectRot=True"]'` in a `queue --stop-instance` job file. Not
+   every hundredth epoch has a periodic checkpoint (6,000 is missing).
+2. **Check the vectorized point cloud on a GPU:** run `tests/test_imagined_pc.py` with the image's
+   Open3D; then compare upstream and `vectorImaginedPc=True` on the live task (per-link point means and
+   spreads, touch-point boxes, the 808-point observation); then rerun
+   `dml.stages.camera_cost task=axis_x_pc` with the flag. If it holds, add the flag to `task/axis_x_pc`.
 3. **When `expert-v2` is final:** promote it to `pretrained/expert-v2`, then run step 4 (`expert-demos`
    on the training shapes with the wrapper) and step 5 (depth policy BC) on the same machine. Dry-run
    `collect kind=paired`, `evaluate driver.kind=depth|rgb` and the wrappers on a small env count first.
