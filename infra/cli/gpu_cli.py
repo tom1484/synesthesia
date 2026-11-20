@@ -7,6 +7,8 @@ from __future__ import annotations
 import argparse
 import datetime
 import hashlib
+import contextlib
+import fcntl
 import json
 import os
 import platform
@@ -128,8 +130,35 @@ def load_registry() -> dict:
 
 def save_registry(reg: dict):
     STATE.mkdir(exist_ok=True)
-    REGISTRY.write_text(json.dumps(reg, indent=2, sort_keys=True))
+    tmp = REGISTRY.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(reg, indent=2, sort_keys=True))
+    tmp.replace(REGISTRY)
     write_ssh_config(reg)
+
+
+@contextlib.contextmanager
+def registry_lock():
+    """Serialize registry read-modify-write between concurrent `gpu` processes."""
+    STATE.mkdir(exist_ok=True)
+    with open(STATE / "instances.lock", "w") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def put_inst(alias: str, entry):
+    """Set (or, with None, remove) one registry entry, re-reading the file under a lock, so a
+    long-running command (e.g. two `gpu launch` at once) never drops another's entry."""
+    with registry_lock():
+        reg = load_registry()
+        if entry is None:
+            reg.pop(alias, None)
+        else:
+            reg[alias] = entry
+        save_registry(reg)
+        return reg
 
 
 def get_inst(alias: str) -> dict:
@@ -449,7 +478,7 @@ def cmd_launch(cfg, a):
         reg[alias] = {"backend": "vast", "id": iid, "offer": offer["id"], "gpu": offer["gpu_name"],
                       "num_gpus": offer["num_gpus"], "price": offer["dph_total"], "image": image,
                       "created_at": now_iso(), "project": cfg["project"]}
-        save_registry(reg)
+        put_inst(alias, reg[alias])
         info(f"[{alias}] created Vast instance {iid}; waiting for it to start (image pull can take several minutes)")
         t0 = time.time()
         while True:
@@ -464,7 +493,7 @@ def cmd_launch(cfg, a):
             time.sleep(15)
         h, p = vast_ssh_endpoint(inst)
         reg[alias]["ssh"] = {"host": h, "port": p, "user": "root", "identity": str(key)}
-        save_registry(reg)
+        put_inst(alias, reg[alias])
     else:
         task = STATE / "sky" / f"{alias}.yaml"
         task.parent.mkdir(parents=True, exist_ok=True)
@@ -479,16 +508,15 @@ def cmd_launch(cfg, a):
             die("aborted")
         reg[alias] = {"backend": "sky", "cluster": sky_cluster(alias), "gpu": accel, "image": image,
                       "created_at": now_iso(), "project": cfg["project"]}
-        save_registry(reg)
+        put_inst(alias, reg[alias])
         if run(["sky", "launch", "-y", "-c", sky_cluster(alias), str(task)], check=False).returncode:
             if live_status(alias, reg[alias])["status"] == "gone?":
-                reg.pop(alias)
-                save_registry(reg)
+                put_inst(alias, None)
                 die(f"sky launch failed and left no cluster; '{alias}' was not registered")
             die(f"sky launch failed; cluster {sky_cluster(alias)} exists and stays registered. "
                 f"Inspect with `sky status`, remove with `gpu destroy {alias}`.")
         reg[alias]["ssh"] = sky_ssh_endpoint(alias)
-        save_registry(reg)
+        put_inst(alias, reg[alias])
 
     reset_known_host(alias)
     sync_state_file(alias).unlink(missing_ok=True)
