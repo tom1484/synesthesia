@@ -17,7 +17,9 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
 
 ## Active Work
 
-- **Step 2, `expert-v2`: the full run is next,** waiting on the user's go-ahead.
+- **Step 2, `expert-v2`: the full run is training** (approved 2026-11-20). Run
+  `20261120-082510-train_expert-v2_s0` on `b4090`, queue `expert-v2` with `--ckpt-auto 600
+  --stop-instance`, started 08:25Z at about 29,000 env-steps/s: about 25 h for 20,100 epochs.
   - Settings: `scripts/teacher_axis.sh` with `task.env.hideObjectRot=True`, 8,192 envs, on a 4090
     with a fast desktop CPU (`b4090`: Ryzen 9 9950X3D, 28,100 env-steps/s, about 26 h for 20,100
     epochs, about $12).
@@ -96,7 +98,7 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
     account in the console and destroys any that remain, since stopped instances still bill for disk.
   - The owner may replace the copied key with a fresh team key (`infra/GUIDE.md`, Collaborators).
 - **`b4090`** (RTX 4090, Ryzen 9 9950X3D, $0.451/hr) restarted by itself on 2026-11-20 (a queued
-  `gpu start`) and is running idle; the candidate host for `expert-v2`. `b3090`, `fx1` and `fx2`
+  `gpu start`, about 2 h idle) and now trains `expert-v2`; it stops itself when the queue ends. `b3090`, `fx1` and `fx2`
   were destroyed after their runs were uploaded.
 - **Spent since 2026-11-19:** about $3 of the $50 budget (compute check $0.50, fix test $2.30).
 
@@ -108,9 +110,7 @@ In the order they block work ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **Full `expert-v2` run** with `task.env.hideObjectRot=True` under `queue --stop-instance`, on
-   `b4090` if it is still running, else a 4090 with a fast desktop CPU.
-2. **While it trains:**
+1. **While `expert-v2` trains:**
    - evaluate checkpoints from GCS on a cheap GPU, with the same override;
    - the policy camera and fixed colors, and the cost measurement (step 3, with `expert-v1` driving);
    - the object-selection patch;
