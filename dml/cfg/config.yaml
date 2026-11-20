@@ -5,6 +5,7 @@ defaults:
   - cameras: pretrain_random
   - splits: c_pilot
   - driver: privteacher_smoke
+  - depth: depth_policy_v1
   - teachers: dinov2_clip_l14
   - encoder: vit_tiny
   - _self_
@@ -28,6 +29,8 @@ collect:
   every: 8           # simulation steps between rounds
   warmup: 40         # steps before the first round
   shard_size: 1024
+  objects: all       # all | train | heldout (object-selection patch; heldout from `splits`)
+  store_pointcloud: false  # paired data: also keep the depth policy's 808 x 6 input cloud (float16)
 
 # Fixed, realistic colors for every rendered image (knowledge/decisions/0010), RGB in [0, 1]; set by
 # dml.sim.cameras.apply_fixed_colors. The object color is the same for every shape, so color says
@@ -44,6 +47,28 @@ camera_cost:         # dml.stages.camera_cost: recording speed and size with the
   warmup: 20         # steps before timing
   steps: 100         # steps timed without rendering, then the same number rendering every step
   sample_frames: 16  # frames kept for the compression estimate and the preview
+
+policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper Plan 2.4)
+  dataset: paired-data-v1
+  encoder: none      # none (enc-none) | random-frozen (enc-random-frozen) | a pretrained encoder's name
+  freeze: false      # Experiment 3: keep the encoder fixed (compression, fusion, actor still train)
+  target: act        # act | act-3d
+  summary_weight: 1.0  # act-3d: weight of the 3D-summary loss against the BC loss (set by a sweep)
+  arch: vit_tiny
+  image_size: 224
+  patch_size: 16
+  token_dim: 16      # per-patch projection before the flattened grid -> 256
+  fusion_hidden: 512
+  action_units: [512, 256, 256]   # the depth policy's actor MLP
+  epochs: 20
+  batch_size: 256
+  lr: 3.0e-4
+  weight_decay: 0.01
+  warmup_ratio: 0.05
+  max_grad_norm: 1.0
+  amp: bf16
+  num_workers: 6
+  log_every: 50
 
 evaluate:
   episodes: 500      # one per env, as in Robot Synesthesia's Table I; each runs up to the task's 50 s

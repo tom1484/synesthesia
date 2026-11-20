@@ -1,0 +1,15 @@
+# pretrain-images (Experiment Plan step 6): half the envs at the policy camera's pose (the depth
+# camera's, dml/cfg/cameras/policy.yaml), half at a fresh random viewpoint every frame.
+# One field of view for every camera (the rig's): the policy camera's 69.4 degrees. The random shell is
+# the pilot's (pretrain_random.yaml, 55 degrees at 0.30-0.50 m) scaled by tan(27.5)/tan(34.7) = 0.75, so
+# the hand fills about as much of the frame as in the pilot images.
+kind: pretrain
+width: 224
+height: 224
+fov: 69.4
+policy_fraction: 0.5
+target: [0.61, 0.0, 0.22]   # look-at point in the env frame: between the palm center and the object's start
+target_jitter: 0.03
+radius: [0.23, 0.38]
+azimuth: [-90.0, 90.0]      # degrees about +z; 0 = +x, beyond the hand, looking back at the arm base
+elevation: [15.0, 70.0]

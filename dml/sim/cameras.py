@@ -37,14 +37,19 @@ class RgbRig:
             self.handles.append(handle)
             self.images.append(gymtorch.wrap_tensor(tensor))  # (H, W, 4) uint8 RGBA, refreshed on render
 
-    def place(self, positions: np.ndarray, targets: np.ndarray) -> None:
-        for env, handle, p, t in zip(self.task.envs, self.handles, positions, targets):
+    def _envs(self, env_ids):
+        ids = range(len(self.handles)) if env_ids is None else env_ids
+        return [(self.task.envs[i], self.handles[i]) for i in ids]
+
+    def place(self, positions: np.ndarray, targets: np.ndarray, env_ids=None) -> None:
+        """Look-at placement (up is +z), for every env or those in `env_ids` (rows in that order)."""
+        for (env, handle), p, t in zip(self._envs(env_ids), positions, targets):
             self.gym.set_camera_location(handle, env, gymapi.Vec3(*map(float, p)), gymapi.Vec3(*map(float, t)))
 
-    def set_transforms(self, positions: np.ndarray, quats_xyzw: np.ndarray) -> None:
-        """Place each env's camera at a position and orientation (gymapi camera convention:
-        the camera looks along its local +x with +z up, as upstream's depth camera)."""
-        for env, handle, p, q in zip(self.task.envs, self.handles, positions, quats_xyzw):
+    def set_transforms(self, positions: np.ndarray, quats_xyzw: np.ndarray, env_ids=None) -> None:
+        """Place cameras at a position and orientation (gymapi camera convention: the camera looks along
+        its local +x with +z up, as upstream's depth camera), for every env or those in `env_ids`."""
+        for (env, handle), p, q in zip(self._envs(env_ids), positions, quats_xyzw):
             t = gymapi.Transform(gymapi.Vec3(*map(float, p)), gymapi.Quat(*map(float, q)))
             self.gym.set_camera_transform(handle, env, t)
 
@@ -118,6 +123,13 @@ def policy_camera_poses(n: int, shift_m: float = 0.0, turn_deg: float = 0.0,
             if turn_deg:
                 quat[i] = _quat_mul(_axis_angle_quat(rng.normal(size=3), np.radians(turn_deg)), q0)
     return pos.astype(np.float32), quat.astype(np.float32)
+
+
+def camera_forward(quats_xyzw: np.ndarray) -> np.ndarray:
+    """Viewing direction (the camera's local +x) of each quaternion, (n, 3)."""
+    q = np.asarray(quats_xyzw, np.float64)
+    x, y, z, w = q[:, 0], q[:, 1], q[:, 2], q[:, 3]
+    return np.stack([1 - 2 * (y * y + z * z), 2 * (x * y + w * z), 2 * (x * z - w * y)], axis=1)
 
 
 def _body_group(name: str) -> str:

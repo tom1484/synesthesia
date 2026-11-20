@@ -1,0 +1,62 @@
+"""The RGB policy, its losses, and train_policy end to end on a tiny paired dataset (CPU)."""
+import json
+
+import pytest
+import torch
+
+from conftest import make_paired
+from dml.losses.policy import bc_loss, policy_loss
+from dml.policies.rgb import RGBPolicy, load_encoder_weights
+
+
+def tiny_policy(obs_dim=12, num_actions=5):
+    return RGBPolicy(obs_dim, num_actions, image_size=32, patch_size=16, token_dim=4, fusion_hidden=32,
+                     action_units=(32, 16, 16))
+
+
+def test_policy_shapes_and_frozen_encoder():
+    model = tiny_policy()
+    out = model(torch.randint(0, 256, (3, 32, 32, 3), dtype=torch.uint8), torch.randn(3, 12))
+    assert out["mu"].shape == (3, 5) and out["fused"].shape == (3, 256)
+    model.freeze_encoder()
+    model.train()
+    assert not model.encoder.training and model.fusion.training
+    assert not any(p.requires_grad for p in model.encoder.parameters())
+    assert all(p.requires_grad for p in model.actor.parameters())
+
+
+def test_encoder_weights_load_from_a_distill_checkpoint():
+    from dml.encoders.student import DistillStudent
+    student = DistillStudent({"t": (8, 2, 2)}, image_size=32, patch_size=16)
+    model = tiny_policy()
+    load_encoder_weights(model, student.state_dict())
+    assert torch.equal(model.encoder.pos_embed, student.encoder.pos_embed)
+
+
+def test_losses():
+    mu, target = torch.zeros(2, 3), torch.full((2, 3), 2.0)  # target clamps to 1
+    assert bc_loss(mu, target).item() == pytest.approx(3.0)
+    out = {"mu": mu, "fused": torch.ones(2, 256)}
+    act = policy_loss(out, target, torch.ones(2, 256), weight=0.0)
+    both = policy_loss(out, target, -torch.ones(2, 256), weight=1.0)
+    assert act["total"].item() == pytest.approx(3.0)
+    assert both["summary_cos"].item() == pytest.approx(2.0)
+    assert both["total"].item() > act["total"].item()
+
+
+@pytest.mark.parametrize("target,encoder,freeze", [("act", "none", False), ("act-3d", "random-frozen", True)])
+def test_train_policy_runs_and_resumes(workspace, tmp_path, target, encoder, freeze):
+    from dml.stages import _main, train_policy as stage
+    make_paired(workspace / "datasets" / "pd")
+    argv = ["device=cpu", "policy.dataset=pd", f"policy.target={target}", f"policy.encoder={encoder}",
+            f"policy.freeze={freeze}", "policy.image_size=32", "policy.token_dim=4", "policy.fusion_hidden=32",
+            "policy.action_units=[32,16,16]", "policy.batch_size=4", "policy.num_workers=0",
+            "policy.amp=none", "policy.log_every=1", "policy.epochs=1"]
+    _main.main("train_policy", stage.train_policy, argv=argv)
+    ckpt = tmp_path / "ckpt"
+    state = torch.load(ckpt / "last.pth", map_location="cpu")
+    assert state["epoch"] == 1 and state["obs_dim"] == 12 and state["num_actions"] == 5
+    _main.main("train_policy", stage.train_policy, argv=argv[:-1] + ["policy.epochs=2"])
+    assert torch.load(ckpt / "last.pth", map_location="cpu")["epoch"] == 2
+    metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
+    assert metrics["stage"] == "train_policy" and "bc" in metrics["val"]

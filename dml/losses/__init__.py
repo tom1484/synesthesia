@@ -1,2 +1,1 @@
-"""Losses: feature distillation (Theia), and later BC action, PointNet-feature (P2)
-and reconstruction losses."""
+"""Losses: feature distillation (Theia, distill.py) and imitating the depth policy (policy.py)."""

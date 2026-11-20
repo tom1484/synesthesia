@@ -66,3 +66,36 @@ def make_cache(recording: Path, root: Path, grid=(16, 16), channels: int = 8) ->
     writer.close(meta={"source": {"dataset": recording.name, "manifest_digest": manifest_digest(recording),
                                   "count": images.count}})
     return root
+
+
+def make_paired(root: Path, n_env: int = 4, frames: int = 8, size: int = 32, obs_dim: int = 12,
+                num_actions: int = 5, heldout=("obj_d",)) -> Path:
+    """A `paired` dataset (no point clouds) with env e holding object e % 4, and splits."""
+    rng = np.random.default_rng(0)
+    writer = ShardWriter(root, "paired", shard_size=9, omit=("pointcloud",))
+    for frame in range(frames):
+        writer.add(
+            rgb=rng.integers(0, 256, size=(n_env, size, size, 3), dtype=np.uint8),
+            student_obs=rng.normal(size=(n_env, obs_dim)).astype(np.float32),
+            action=rng.uniform(-1, 1, size=(n_env, num_actions)).astype(np.float32),
+            action_sigma=np.full((n_env, num_actions), 0.1, np.float32),
+            summary=rng.normal(size=(n_env, 256)).astype(np.float32),
+            env_id=np.arange(n_env, dtype=np.int32),
+            episode=np.full(n_env, frame // 4, np.int32),
+            step=np.full(n_env, frame, np.int32),
+            object_id=(np.arange(n_env) % len(OBJECTS)).astype(np.int16),
+            object_pos=rng.normal(size=(n_env, 3)).astype(np.float32),
+            object_quat=rng.normal(size=(n_env, 4)).astype(np.float32),
+            fingertip_pos=rng.normal(size=(n_env, 4, 3)).astype(np.float32),
+            tactile=rng.integers(0, 2, size=(n_env, 16), dtype=np.uint8),
+            cam_pos=rng.normal(size=(n_env, 3)).astype(np.float32),
+            cam_quat=rng.normal(size=(n_env, 4)).astype(np.float32),
+            cam_fov=np.full(n_env, 69.4, np.float32),
+        )
+    writer.close(meta={"objects": OBJECTS})
+    from dml.data.shards import ShardReader
+    data = ShardReader(root)
+    splits = object_split(OBJECTS, data.read("object_id"), data.read("env_id"), data.read("episode"),
+                          list(heldout), 0.34, 0)
+    write_splits(root, splits, split_rule(list(heldout), 0.34, 0))
+    return root

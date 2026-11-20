@@ -1,6 +1,7 @@
 # The RGB policy camera (knowledge/decisions/0010): one 224 x 224 color image from the depth camera's
 # exact pose (upstream create_camera; dml.sim.cameras.DEPTH_CAMERA_*), in every env.
 kind: policy
+policy_fraction: 1.0   # every env at the policy pose (used if this rig records images)
 width: 224
 height: 224
 # Horizontal field of view, the depth camera's 69.4 degrees. The depth image is 96 x 72 (4:3), so the

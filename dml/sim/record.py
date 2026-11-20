@@ -10,7 +10,7 @@ import numpy as np
 import torch
 
 from dml.data.shards import ShardWriter
-from dml.sim.cameras import RgbRig, sample_viewpoints
+from dml.sim.cameras import RgbRig, camera_forward, policy_camera_poses, sample_viewpoints
 
 
 def task_state(task: Any) -> Dict[str, np.ndarray]:
@@ -44,6 +44,14 @@ def record_images(task: Any, act: Callable[[torch.Tensor], torch.Tensor], rig: R
     n = task.num_envs
     episode = torch.zeros(n, dtype=torch.int32, device=task.device)
     env_id = np.arange(n, dtype=np.int32)
+    # The first `policy_fraction` of the envs keep the policy camera's pose (the depth camera's) on
+    # every frame; the rest get a fresh random viewpoint each frame (Experiment Plan step 6).
+    n_policy = int(round(n * float(view.get("policy_fraction", 0.0))))
+    random_ids = list(range(n_policy, n))
+    pol_pos, pol_quat = policy_camera_poses(n_policy)
+    pol_target = pol_pos + camera_forward(pol_quat).astype(np.float32)
+    if n_policy:
+        rig.set_transforms(pol_pos, pol_quat, env_ids=range(n_policy))
     obs = task.reset()["obs"]
     sim_steps, t0 = 0, time.time()
     resets: List[int] = []
@@ -54,16 +62,66 @@ def record_images(task: Any, act: Callable[[torch.Tensor], torch.Tensor], rig: R
             episode += done.to(episode.device).int()
             resets.append(int(done.sum()))
             sim_steps += 1
-        pos, target = sample_viewpoints(n, rng, view.target, view.target_jitter, tuple(view.radius),
+        pos, target = sample_viewpoints(len(random_ids), rng, view.target, view.target_jitter, tuple(view.radius),
                                         tuple(view.azimuth), tuple(view.elevation))
-        rig.place(pos, target)
+        if random_ids:
+            rig.place(pos, target, env_ids=random_ids)
+        pos, target = np.concatenate([pol_pos, pos]), np.concatenate([pol_target, target])
         rgb = rig.capture()
         writer.add(rgb=rgb.cpu().numpy(), env_id=env_id, episode=episode.cpu().numpy(),
                    frame=np.full(n, frame, np.int32), cam_pos=pos, cam_target=target,
                    cam_fov=np.full(n, rig.fov, np.float32), **task_state(task))
+        # (policy-pose envs record their look-at point one metre along the viewing direction)
         if frame % 10 == 0 or frame == frames - 1:
             rate = sim_steps * n / max(time.time() - t0, 1e-6)
             log(f"frame {frame + 1}/{frames}: {(frame + 1) * n} images, {rate:.0f} env-steps/s, "
                 f"{int(episode.sum())} episodes ended")
     return {"images": frames * n, "sim_steps": sim_steps, "seconds": time.time() - t0,
             "episodes_ended": int(episode.sum()), "mean_resets_per_step": float(np.mean(resets)) if resets else 0.0}
+
+
+def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_pos: np.ndarray,
+                  cam_quat: np.ndarray, frames: int, every: int, warmup: int, store_pointcloud: bool,
+                  log: Callable[[str], None] = print) -> Dict[str, Any]:
+    """The depth policy (`depth`, dml.sim.depth_policy.DepthPolicy) drives the task with the point-cloud
+    inputs on (task axis_x_pc). Every `every` steps after `warmup`, every env's policy-camera image is
+    recorded with the student observation, the depth policy's action mean and sigma, and its 3D summary,
+    all for the same moment: the observation the policy acts on, and the scene rendered before stepping.
+    The depth policy steps with its sampled actions, as upstream's collection samples the expert's."""
+    n = task.num_envs
+    episode = torch.zeros(n, dtype=torch.int32, device=task.device)
+    env_id = np.arange(n, dtype=np.int32)
+    fov = np.full(n, rig.fov, np.float32)
+    obs = task.reset()["obs"]
+    sim_steps, t0, written = 0, time.time(), 0
+    for frame in range(frames):
+        for k in range(warmup if frame == 0 else every):
+            if k == (warmup if frame == 0 else every) - 1:
+                break  # the last step of the round happens after recording
+            obs_dict, _, done, _ = task.step(depth.act(obs))
+            obs = obs_dict["obs"]
+            episode += done.to(episode.device).int()
+            sim_steps += 1
+        out = depth.forward(obs)
+        rgb = rig.capture()
+        row = dict(rgb=rgb.cpu().numpy(), student_obs=obs["student_obs"].cpu().numpy(),
+                   action=out["mus"].cpu().numpy(), action_sigma=out["sigmas"].cpu().numpy(),
+                   summary=out["summary"].float().cpu().numpy(), env_id=env_id,
+                   episode=episode.cpu().numpy(), cam_pos=cam_pos, cam_quat=cam_quat, cam_fov=fov)
+        state = task_state(task)
+        for key in ("object_id", "object_pos", "object_quat", "fingertip_pos", "tactile", "step"):
+            row[key] = state[key]
+        if store_pointcloud:
+            row["pointcloud"] = obs["pointcloud"].half().cpu().numpy()
+        writer.add(**row)
+        written += n
+        obs_dict, _, done, _ = task.step(out["actions"])
+        obs = obs_dict["obs"]
+        episode += done.to(episode.device).int()
+        sim_steps += 1
+        if frame % 10 == 0 or frame == frames - 1:
+            rate = sim_steps * n / max(time.time() - t0, 1e-6)
+            log(f"frame {frame + 1}/{frames}: {written} samples, {rate:.0f} env-steps/s, "
+                f"{int(episode.sum())} episodes ended")
+    return {"samples": written, "sim_steps": sim_steps, "seconds": time.time() - t0,
+            "episodes_ended": int(episode.sum())}

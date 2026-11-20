@@ -46,3 +46,31 @@ class DistillDataset(Dataset):
         for name, cache in self.caches.items():
             item[name] = torch.from_numpy(np.array(cache.get("tokens", i)))
         return item
+
+
+class PairedDataset(Dataset):
+    """One split of a paired-data recording (schema PAIRED): what an RGB policy trains on.
+
+    Items: rgb uint8 (H, W, 3), student_obs float32, action float32, summary float32 (256,).
+    The summary stays unnormalized here; the trainer normalizes it with train-split statistics.
+    """
+
+    FIELDS = ("rgb", "student_obs", "action", "summary")
+
+    def __init__(self, recording: Path, split: str):
+        self.data = ShardReader(recording)
+        self.indices = load_splits(recording)[split]
+
+    def __len__(self) -> int:
+        return len(self.indices)
+
+    def __getitem__(self, k: int) -> Dict[str, torch.Tensor]:
+        i = int(self.indices[k])
+        return {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in self.FIELDS}
+
+    def field_stats(self, field: str, max_samples: int = 200_000, seed: int = 0) -> Tuple[np.ndarray, np.ndarray]:
+        """Per-dimension mean and std of a vector field over (a sample of) this split."""
+        rng = np.random.default_rng(seed)
+        idx = self.indices if len(self.indices) <= max_samples else rng.choice(self.indices, max_samples, replace=False)
+        x = np.stack([np.asarray(self.data.get(field, int(i)), np.float64) for i in np.sort(idx)])
+        return x.mean(0).astype(np.float32), x.std(0).astype(np.float32)

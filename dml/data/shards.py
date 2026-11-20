@@ -16,7 +16,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple, Sequence
 
 import numpy as np
 
@@ -56,12 +56,17 @@ def manifest_digest(root: Path) -> str:
 class ShardWriter:
     """Buffers samples and writes them out `shard_size` at a time."""
 
-    def __init__(self, root: Path, kind: str, shard_size: int = 1024, meta: Optional[Dict[str, Any]] = None):
+    def __init__(self, root: Path, kind: str, shard_size: int = 1024, meta: Optional[Dict[str, Any]] = None,
+                 omit: Sequence[str] = ()):
+        """`omit`: schema fields this dataset leaves out (e.g. paired data without point clouds)."""
         self.root = Path(root)
         if (self.root / MANIFEST).exists():
             raise FileExistsError(f"{self.root} is a finished dataset; datasets are never modified")
         self.kind = kind
-        self.fields: Dict[str, Field] = SCHEMAS[kind]
+        unknown = set(omit) - set(SCHEMAS[kind])
+        if unknown:
+            raise KeyError(f"cannot omit fields not in the {kind} schema: {sorted(unknown)}")
+        self.fields: Dict[str, Field] = {k: v for k, v in SCHEMAS[kind].items() if k not in set(omit)}
         self.shard_size = shard_size
         self.meta = dict(meta or {})
         self.shapes: Dict[str, Tuple[int, ...]] = {}
