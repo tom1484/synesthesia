@@ -17,18 +17,19 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
 
 ## Active Work
 
-- **Step 2, `expert-v2`: the fix test is next.**
-  - The paper's teacher has no object orientation in its input; the released code adds the
-    quaternion. Two `# dml:` options exist, untested on a GPU: `task.env.hideObjectRot` and
-    `task.env.initRotXRandom`.
-  - Plan: short runs of hide alone and hide plus random starts on a 4090, evaluated for turns per
-    episode against `expert-v1` at the same epoch. Then the full run on a 4090 at 8,192
-    environments (about 26 h), evaluating checkpoints as it trains.
+- **Step 2, `expert-v2`: the full run is next,** waiting on the user's go-ahead.
+  - Settings: `scripts/teacher_axis.sh` with `task.env.hideObjectRot=True`, 8,192 envs, on a 4090
+    with a fast desktop CPU (`b4090`: Ryzen 9 9950X3D, 28,100 env-steps/s, about 26 h for 20,100
+    epochs, about $12).
+  - Evaluate checkpoints while it trains and stop early once turns per episode stop improving.
   - The training scripts and configs for the later steps are written while it trains. Nothing that
     needs `expert-v2` starts before it finishes.
 
 ## Done so far
 
+- **Step 2 fix test** (2026-11-20, [[experiments/Expert]], Fix test): hiding the object's
+  quaternion from the expert, as the paper's input list does, removes the two-turn wall: 4.66 turns
+  per episode, CRR 512 and 38.5 s survival after 1,300 epochs. Random starts on top did worse.
 - **Step 1, compute check** (2026-11-20, [[experiments/Expert]], Compute check):
   - The GPU's physics is the limit; the CPU uses about 1.5 cores.
   - 16,384 or 24,576 environments run only 6–10% faster than 8,192.
@@ -94,26 +95,26 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
     and `gpu status` shows them as `gone?`. Their runs are in GCS. The owner checks the personal
     account in the console and destroys any that remain, since stopped instances still bill for disk.
   - The owner may replace the copied key with a fresh team key (`infra/GUIDE.md`, Collaborators).
-- **`b3090` and `b4090`** (compute check, 2026-11-20): stopped by their queues, runs in GCS. `b3090`
-  (power-capped, PCIe 3 ×4) is not worth reusing; `b4090` may be restarted for the fix test.
-- **Spent since 2026-11-19:** about $0.50 of the $50 budget (the compute check).
+- **`b4090`** (RTX 4090, Ryzen 9 9950X3D, $0.451/hr) restarted by itself on 2026-11-20 (a queued
+  `gpu start`) and is running idle; the candidate host for `expert-v2`. `b3090`, `fx1` and `fx2`
+  were destroyed after their runs were uploaded.
+- **Spent since 2026-11-19:** about $3 of the $50 budget (compute check $0.50, fix test $2.30).
 
 ## Open Questions
 
 In the order they block work ([[project/Open Questions]]):
 
-1. Whether hiding the orientation fixes the two-turn failure.
-2. The RGB camera's field of view, colors and recording cost.
+1. The RGB camera's field of view, colors and recording cost.
 
 ## Next Actions
 
-1. **Fix test:** rent a 4090 (check its power limit and PCIe link), run `hideObjectRot` alone and
-   with `initRotXRandom` for about 1.5 h each, and evaluate them and `expert-v1` at the same epoch.
-2. **Full `expert-v2` run** with the better option, under `queue --stop-instance`.
-3. **While it trains:**
+1. **Full `expert-v2` run** with `task.env.hideObjectRot=True` under `queue --stop-instance`, on
+   `b4090` if it is still running, else a 4090 with a fast desktop CPU.
+2. **While it trains:**
+   - evaluate checkpoints from GCS on a cheap GPU, with the same override;
    - the policy camera and fixed colors, and the cost measurement (step 3, with `expert-v1` driving);
    - the object-selection patch;
-   - the `collect` and BC wrappers;
+   - the `collect` and BC wrappers (passing `hideObjectRot` to the expert);
    - Depth Anything features;
    - RGB policy training with the 3D-summary loss;
    - new configs under the new names.

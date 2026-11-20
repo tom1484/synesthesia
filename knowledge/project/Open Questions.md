@@ -5,20 +5,6 @@ Link evidence rather than copying it here.
 
 ## Active
 
-### Does hiding the orientation fix the two-turn failure? (step 2)
-
-- **Why it matters:** `expert-v1` ends episodes after about two turns, so its demonstrations would
-  never show longer rotation. Every later step inherits the expert's behavior.
-- **Evidence:**
-  - The policy reads the object's orientation as a raw quaternion, every training episode starts
-    at the same orientation, and after two turns the observation returns to its start value
-    ([[experiments/Expert]], Per-step diagnostic).
-  - The paper's teacher input (§IV-C1) has no orientation; the released code adds it
-    ([[experiments/Expert]], Next: `expert-v2`).
-- **Candidates:** `hideObjectRot` (the paper's input), alone or with `initRotXRandom`.
-- **What would resolve it:** a short run of each, evaluated for turns per episode against
-  `expert-v1` at the same epoch.
-
 ### RGB camera details and recording cost (step 3)
 
 - **Why it matters:** recording speed and bytes per step set the size of `pretrain-images` and
@@ -63,6 +49,9 @@ Link evidence rather than copying it here.
 
 ## Resolved
 
+- **How to stop the expert failing after two turns:** hide the object's quaternion from the actor
+  (`task.env.hideObjectRot=True`), as in the paper's teacher input. 4.66 turns per episode after
+  1,300 epochs against `expert-v1`'s 0.96 ([[experiments/Expert]], Fix test, 2026-11-20).
 - **Can expert training run faster for the same money?** Not by more environments or CPU: the GPU's
   physics is the limit. A 4090 is 1.25 times faster for 1.4 times the cost of a good 3090; step 2
   uses it and stops early on evaluation ([[experiments/Expert]], Compute check, 2026-11-20).

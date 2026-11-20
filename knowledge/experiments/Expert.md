@@ -333,6 +333,43 @@ trains, on a cheap GPU from GCS, and training stops early once turns per episode
   text. The critic's states keep it. The input size is unchanged.
 - `task.env.initRotXRandom=True`: a uniform random start rotation about x at every reset.
 
-**Fix test (next):** short runs of `hideObjectRot` alone and with `initRotXRandom`, evaluated for
-turns per episode against `expert-v1`'s checkpoint at the same epoch. Both must also be evaluated
-with the same options (`evaluate.overrides`).
+## Fix test (2026-11-20)
+
+Two 1,300-epoch runs of `scripts/teacher_axis.sh` (upstream settings, 8,192 envs, seed 0) on RTX 4090s,
+each evaluated with the paper's protocol (500 episodes, 50 s, mean actions, identity start,
+`evaluate.overrides=["task.env.hideObjectRot=True"]`) at epochs 600 and 1,300 by
+`infra/smoke/eval_teacher_ckpt.sh`. `expert-v1`'s checkpoints at the same epochs were evaluated the
+same way, without the override.
+
+- `20261120-033534-train_expert-v2-test_s0_hide` (`fx2`, EPYC 7K62, 17,300 env-steps/s, 2.8 h):
+  `task.env.hideObjectRot=True`.
+- `20261120-034358-train_expert-v2-test_s0_hide-randx` (`fx1`, EPYC 7313P, 23,000 env-steps/s, 2.0 h):
+  also `task.env.initRotXRandom=True`.
+
+| Policy | Epoch | CRR | TTF (s) | Turns (held-out / training shapes) | Full 50 s | Early ends at 1.8–2.1 turns |
+| --- | --- | --- | --- | --- | --- | --- |
+| `expert-v1` (`eval_expert-v1_s0_ep600`) | 600 | 92.4 ± 22.9 | 19.6 ± 15.2 | 0.80 (0.82 / 0.80) | 14% | 0% |
+| `expert-v1` (`eval_expert-v1_s0_ep1300`) | 1,300 | 110.7 ± 25.0 | 14.1 ± 12.3 | 0.96 (0.98 / 0.95) | 8% | 0% |
+| `expert-v1`, final (`20261103-195519-R1-eval-s0`) | 20,100 | 208.9 | 12.8 | 1.77 | 4% | 80% of early ends |
+| hide (`eval_expert-v2-test_s0_hide_ep600`) | 600 | 300.4 ± 209.0 | 29.8 ± 18.2 | 2.96 (2.92 / 2.97) | 36% | 7% |
+| hide (`eval_expert-v2-test_s0_hide_ep1300`) | 1,300 | **512.2 ± 240.5** | **38.5 ± 16.5** | **4.66 (4.30 / 4.78)** | **62%** | 7% |
+| hide + random start (`…hide-randx_ep600`) | 600 | 219.0 ± 139.4 | 29.9 ± 17.3 | 1.93 (1.72 / 1.99) | 33% | 4% |
+| hide + random start (`…hide-randx_ep1300`) | 1,300 | 379.5 ± 172.4 | 38.2 ± 15.7 | 3.35 (3.26 / 3.37) | 55% | 8% |
+
+(Paper, teacher, x axis: CRR 985.9 ± 174.1, TTF 45.1 ± 2.6 s.)
+
+- **Hiding the quaternion removes the wall.** Episodes reach up to 8.4 turns, and early endings no
+  longer pile up near two turns. At the same epochs `expert-v1` never passes 1.6 turns: before
+  epoch 1,300 it stalls at the first turn, where the quaternion's sign flips.
+- **Hide alone beats hide plus random starts** at both epochs (4.66 against 3.35 turns at 1,300).
+  One seed each, so the gap may partly be noise, but it is consistent. Random starts make the
+  episode starts more varied, which slows learning; evaluation starts at identity either way.
+- After 1,300 epochs (6% of upstream's length) the hidden-orientation expert already has 2.5 times
+  `expert-v1`'s final reward and 3 times its survival time.
+- Bug found: at the last epoch rl_games also writes `last_<name>ep<E>rew[<R>].pth`, whose brackets
+  broke the Hydra override; the script now prefers the periodic file and quotes the path (run
+  `20261120-054526-…hide-randx_ep1300` failed on it, `20261120-054950-…` is the rerun).
+- **Cost:** about $2.30 (`fx1` and `fx2`, destroyed afterwards).
+
+**Chosen for `expert-v2`:** `task.env.hideObjectRot=True` alone, the paper's teacher input. Every
+use of `expert-v2` (evaluation, `collect`) must pass the same option.

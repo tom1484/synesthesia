@@ -21,7 +21,7 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | # | Step | Produces | Needs | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
-| 2 | Retrain the expert | `expert-v2` | 1 | next: fix test |
+| 2 | Retrain the expert | `expert-v2` | 1 | fix chosen; full run next |
 | 3 | Measure the RGB camera's cost | recording speed and size | — | not started |
 | 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
@@ -72,9 +72,11 @@ finishes.**
 - **What the paper does** (checked 2026-11-20): its teacher's input, as listed in §IV-C1, has the
   object's position and velocities but not its orientation. The released code adds the quaternion.
 - **Fix:** `task.env.hideObjectRot=True` removes the quaternion from the actor's input, as in the
-  paper; `task.env.initRotXRandom=True` adds random start angles about x. A short run of each
-  (hide alone, hide plus random starts) is compared with `expert-v1` at the same epoch before the
-  full run.
+  paper; `task.env.initRotXRandom=True` adds random start angles about x.
+- **Fix test (2026-11-20, [[experiments/Expert]], Fix test):** after 1,300 epochs, hiding the
+  quaternion gives 4.66 turns per episode, CRR 512 and 38.5 s survival, against `expert-v1`'s 0.96
+  turns at the same epoch (1.77 after all 20,100). Adding random starts did worse (3.35 turns).
+  **Chosen: `hideObjectRot=True` alone.**
 - **Settings:** upstream's `scripts/teacher_axis.sh` with the reset patch and the chosen fix, on all 16
   shapes; an RTX 4090 at 8,192 environments (about 26 h for 20,100 epochs), stopped early if
   checkpoint evaluations plateau. The paper's evaluation is run on the result.
