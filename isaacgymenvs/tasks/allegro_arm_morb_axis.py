@@ -141,6 +141,13 @@ class AllegroArmMOAR(VecTask):
         self.use_initial_rotation = self.cfg['env'].get('useInitRandomRotation', False)
         # dml: fixed start rotation about x (rad) for evaluation; 0 keeps upstream's identity start
         self.init_rot_x = float(self.cfg['env'].get('initRotX', 0.0))
+        # dml: uniform random start rotation about x in [0, 2*pi) at every reset (training and
+        # evaluation); overrides initRotX. The object then starts at every orientation about x.
+        self.init_rot_x_random = bool(self.cfg['env'].get('initRotXRandom', False))
+        # dml: zero the object's quaternion in the actor's observation (the critic's states keep it).
+        # The paper's teacher input lists object position and velocities, not orientation; with the
+        # quaternion, expert-v1 stalled where it returns to its start value after two turns.
+        self.hide_object_rot = bool(self.cfg['env'].get('hideObjectRot', False))
         self.torque_control = self.cfg["env"].get("torqueControl", True)
         self.skill_step = self.cfg["env"].get("skill_step", 50)
         self.ignore_z = (self.object_type == "pen")
@@ -1204,6 +1211,8 @@ class AllegroArmMOAR(VecTask):
 
             # add object observation
             self.obj_buf[:, :7] = self.object_pose
+            if self.hide_object_rot:  # dml: see hideObjectRot in __init__
+                self.obj_buf[:, 3:7] = 0.0
             self.obj_buf[:, 7:10] = self.object_linvel
             self.obj_buf[:, 10:13] = self.vel_obs_scale * self.object_angvel
             self.obs_buf = torch.cat((self.obs_buf, self.obj_buf), dim=-1)
@@ -1307,6 +1316,8 @@ class AllegroArmMOAR(VecTask):
                 self.student_obs_buf[:, :] = self.obs_buf.clone()
             # add object observation
             self.obj_buf[:, :7] = self.object_pose
+            if self.hide_object_rot:  # dml: see hideObjectRot in __init__
+                self.obj_buf[:, 3:7] = 0.0
             self.obj_buf[:, 7:10] = self.object_linvel
             self.obj_buf[:, 10:13] = self.vel_obs_scale * self.object_angvel
             if self.pc_ablation:
@@ -1796,7 +1807,10 @@ class AllegroArmMOAR(VecTask):
             new_object_rot = randomize_rotation(torch.zeros_like(rand_floats[:, 3]),
                                                     torch.zeros_like(rand_floats[:, 4]), self.x_unit_tensor[env_ids],
                                                     self.y_unit_tensor[env_ids])
-            if self.init_rot_x != 0.0:  # dml: see initRotX in __init__
+            if self.init_rot_x_random:  # dml: see initRotXRandom in __init__
+                angle = torch.rand_like(rand_floats[:, 3]) * (2 * np.pi)
+                new_object_rot = quat_mul(quat_from_angle_axis(angle, self.x_unit_tensor[env_ids]), new_object_rot)
+            elif self.init_rot_x != 0.0:  # dml: see initRotX in __init__
                 new_object_rot = quat_mul(quat_from_angle_axis(torch.full_like(rand_floats[:, 3], self.init_rot_x),
                                                                self.x_unit_tensor[env_ids]), new_object_rot)
 

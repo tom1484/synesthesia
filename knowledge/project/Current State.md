@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-19
+Updated: 2026-11-20
 
 ## Current Objective
 
@@ -17,16 +17,23 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
 
 ## Active Work
 
-- **Next: step 1, the compute check** for expert training: CPU and GPU use, more parallel environments,
-  a faster GPU, fewer updates.
-- **Then step 2, `expert-v2`:**
-  - first check how Robot Synesthesia avoids the two-turn failure, and choose the fix;
-  - test the fix with a short run, then retrain.
+- **Step 2, `expert-v2`: the fix test is next.**
+  - The paper's teacher has no object orientation in its input; the released code adds the
+    quaternion. Two `# dml:` options exist, untested on a GPU: `task.env.hideObjectRot` and
+    `task.env.initRotXRandom`.
+  - Plan: short runs of hide alone and hide plus random starts on a 4090, evaluated for turns per
+    episode against `expert-v1` at the same epoch. Then the full run on a 4090 at 8,192
+    environments (about 26 h), evaluating checkpoints as it trains.
   - The training scripts and configs for the later steps are written while it trains. Nothing that
     needs `expert-v2` starts before it finishes.
 
 ## Done so far
 
+- **Step 1, compute check** (2026-11-20, [[experiments/Expert]], Compute check):
+  - The GPU's physics is the limit; the CPU uses about 1.5 cores.
+  - 16,384 or 24,576 environments run only 6–10% faster than 8,192.
+  - A 4090 runs 1.25 times `expert-v1`'s 3090.
+  - Timing tool: `infra/smoke/teacher_bench.sh`.
 - **`expert-v1`** ([[experiments/Expert]]):
   - Trained 33.1 h on a fast-CPU RTX 3090 (run `20261101-171330-R1-full`, about $8.50), after a reset
     patch that made training 1.44× faster with the simulation unchanged.
@@ -55,7 +62,7 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
   - Collaborator setup is documented in `infra/GUIDE.md` (Collaborators) and not tested with a second
     account. Waiting on the owner: the Vast team and the invites.
 - **Upstream patches** (`# dml:`): axis contact slots padded to 49; the reset patch; an optional start
-  rotation about x. List: [[architecture/modules/Upstream Task and Distillation]].
+  rotation about x (`initRotX`, or random with `initRotXRandom`); `hideObjectRot`. List: [[architecture/modules/Upstream Task and Distillation]].
 - **`dml/`** ([[plans/Experiment Code Layout]]):
   - Built:
     - data formats and splits;
@@ -87,22 +94,22 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
     and `gpu status` shows them as `gone?`. Their runs are in GCS. The owner checks the personal
     account in the console and destroys any that remain, since stopped instances still bill for disk.
   - The owner may replace the copied key with a fresh team key (`infra/GUIDE.md`, Collaborators).
-- **Spent since 2026-11-19:** $0 of the $50 budget.
+- **`b3090` and `b4090`** (compute check, 2026-11-20): stopped by their queues, runs in GCS. `b3090`
+  (power-capped, PCIe 3 ×4) is not worth reusing; `b4090` may be restarted for the fix test.
+- **Spent since 2026-11-19:** about $0.50 of the $50 budget (the compute check).
 
 ## Open Questions
 
 In the order they block work ([[project/Open Questions]]):
 
-1. How to stop the expert failing after two turns.
-2. Whether expert training can run faster for the same money.
-3. The RGB camera's field of view, colors and recording cost.
+1. Whether hiding the orientation fixes the two-turn failure.
+2. The RGB camera's field of view, colors and recording cost.
 
 ## Next Actions
 
-1. **Step 1, compute check:** CPU and GPU use in `expert-v1`'s stored runs, then short timing runs
-   (16,384 environments; an RTX 4090) to choose step 2's machine and length.
-2. **Step 2:** check Robot Synesthesia's paper and code for the two-turn fix, run a short test, then
-   start `expert-v2` under `queue --stop-instance`.
+1. **Fix test:** rent a 4090 (check its power limit and PCIe link), run `hideObjectRot` alone and
+   with `initRotXRandom` for about 1.5 h each, and evaluate them and `expert-v1` at the same epoch.
+2. **Full `expert-v2` run** with the better option, under `queue --stop-instance`.
 3. **While it trains:**
    - the policy camera and fixed colors, and the cost measurement (step 3, with `expert-v1` driving);
    - the object-selection patch;

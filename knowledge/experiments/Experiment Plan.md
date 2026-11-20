@@ -20,8 +20,8 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 
 | # | Step | Produces | Needs | Status |
 | --- | --- | --- | --- | --- |
-| 1 | Check how well expert training uses the machine | settings for step 2 | — | next |
-| 2 | Retrain the expert | `expert-v2` | 1 | not started |
+| 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
+| 2 | Retrain the expert | `expert-v2` | 1 | next: fix test |
 | 3 | Measure the RGB camera's cost | recording speed and size | — | not started |
 | 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
@@ -52,6 +52,15 @@ finishes.**
 - **Expected:** a GPU-bound run, so the gains come from a faster GPU, more environments, or stopping
   earlier, not from more CPU cores.
 - **Done when:** step 2's settings, its GPU and its estimated hours and cost are chosen and recorded.
+- **Result (2026-11-20, [[experiments/Expert]], Compute check):**
+  - The CPU is not the limit: the process uses about 1.5 cores, and the main thread waits on the GPU
+    80% of the time.
+  - The GPU's physics is the limit and grows with the number of environments: 16,384 and 24,576
+    environments run only 6–10% more steps per second than 8,192, so they don't finish sooner.
+  - An RTX 4090 runs 28,100 steps/s, 1.25 times `expert-v1`'s 3090: about 26 h and $11.70 for the
+    full length, against 32.5 h and $8.40. Rented 3090s vary by 1.6 times (power cap, PCIe link).
+  - **Chosen for step 2:** a 4090 at 8,192 environments and upstream's PPO settings, with
+    checkpoints evaluated during training and an early stop once turns per episode stop improving.
 
 ### 2. Retrain the expert (`expert-v2`)
 
@@ -60,11 +69,15 @@ finishes.**
 - **Cause found in `expert-v1`:** every training episode starts at the same orientation, and the policy
   reads the object's orientation as a quaternion. After two turns the quaternion returns to its start
   value, and the policy stalls there ([[experiments/Expert]], Per-step diagnostic).
-- **Before retraining:** check how Robot Synesthesia's paper and code avoid this, then choose a fix:
-  random start orientations (upstream's `useInitRandomRotation`), an orientation input without the
-  sign ambiguity, or both. Test the fix with a short run before the full one.
+- **What the paper does** (checked 2026-11-20): its teacher's input, as listed in §IV-C1, has the
+  object's position and velocities but not its orientation. The released code adds the quaternion.
+- **Fix:** `task.env.hideObjectRot=True` removes the quaternion from the actor's input, as in the
+  paper; `task.env.initRotXRandom=True` adds random start angles about x. A short run of each
+  (hide alone, hide plus random starts) is compared with `expert-v1` at the same epoch before the
+  full run.
 - **Settings:** upstream's `scripts/teacher_axis.sh` with the reset patch and the chosen fix, on all 16
-  shapes; machine and length from step 1. The paper's evaluation is run on the result.
+  shapes; an RTX 4090 at 8,192 environments (about 26 h for 20,100 epochs), stopped early if
+  checkpoint evaluations plateau. The paper's evaluation is run on the result.
 - **Expected:** episodes last most of the 50 s, with many turns. The reward approaches the paper's
   985.9 per episode (`expert-v1`: 208).
 - **Produces:** `pretrained/expert-v2`.

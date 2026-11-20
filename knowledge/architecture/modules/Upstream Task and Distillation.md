@@ -125,6 +125,11 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 
 - `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: optional start rotation about x
   (`task.env.initRotX`, `# dml:`, default 0 = upstream), used in the expert's diagnostic.
+  `task.env.initRotXRandom` draws it uniformly in [0, 2π) at every reset instead.
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: `task.env.hideObjectRot` (`# dml:`, default False)
+  zeros the object's quaternion in the actor's observation (`obj_buf[:, 3:7]`, modes `fspc` and
+  `pspc`); the critic's states keep it. Matches the paper's teacher input; the candidate fix for
+  `expert-v1`'s two-turn failure ([[experiments/Expert]]).
 
 Planned: the RGB policy camera with fixed colors, and object selection
 ([[plans/Experiment Code Layout]], principle 1).

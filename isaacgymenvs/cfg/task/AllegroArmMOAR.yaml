@@ -51,6 +51,8 @@ env:
   m_low: 0.2 
   m_up: 0.6 
   useInitRandomRotation: False
+  initRotXRandom: False  # dml: random start rotation about x at each reset
+  hideObjectRot: False  # dml: zero the object's quaternion in the actor's observation
 
   force_debug: False
   numTestEnvs: 16

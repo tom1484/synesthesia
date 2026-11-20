@@ -5,30 +5,19 @@ Link evidence rather than copying it here.
 
 ## Active
 
-### How do we stop the expert failing after two turns? (step 2)
+### Does hiding the orientation fix the two-turn failure? (step 2)
 
 - **Why it matters:** `expert-v1` ends episodes after about two turns, so its demonstrations would
   never show longer rotation. Every later step inherits the expert's behavior.
-- **Evidence:** the policy reads the object's orientation as a raw quaternion and every training
-  episode starts at the same orientation. After two turns the observation returns to its start value
-  and the policy stalls ([[experiments/Expert]], Per-step diagnostic).
-- **Not checked yet:** how Robot Synesthesia's paper and code avoid this. Their reported expert keeps
-  rotating for about 45 s.
-- **Candidate fixes:** random start orientations (upstream's `useInitRandomRotation`), an orientation
-  input without the sign ambiguity (for example two columns of the rotation matrix), or both.
-- **What would resolve it:** reading the paper and code, then a short training run with the chosen fix
-  that gets past two turns.
-
-### Can expert training run faster for the same money? (step 1)
-
-- **Why it matters:** `expert-v1` took 33 h, about a third of the 10-day budget.
-- **Evidence:** on a fast-CPU RTX 3090 the patched code ran at about 22,500 steps/s, with the GPU 92%
-  busy and 8.4 of 24 GB of memory in use ([[experiments/Expert]], Profile).
-- **Open:**
-  - per-core CPU use;
-  - throughput with 16,384 environments;
-  - an RTX 4090's speed against its price;
-  - how many of the 20,100 updates the expert really needs.
+- **Evidence:**
+  - The policy reads the object's orientation as a raw quaternion, every training episode starts
+    at the same orientation, and after two turns the observation returns to its start value
+    ([[experiments/Expert]], Per-step diagnostic).
+  - The paper's teacher input (§IV-C1) has no orientation; the released code adds it
+    ([[experiments/Expert]], Next: `expert-v2`).
+- **Candidates:** `hideObjectRot` (the paper's input), alone or with `initRotXRandom`.
+- **What would resolve it:** a short run of each, evaluated for turns per episode against
+  `expert-v1` at the same epoch.
 
 ### RGB camera details and recording cost (step 3)
 
@@ -74,6 +63,9 @@ Link evidence rather than copying it here.
 
 ## Resolved
 
+- **Can expert training run faster for the same money?** Not by more environments or CPU: the GPU's
+  physics is the limit. A 4090 is 1.25 times faster for 1.4 times the cost of a good 3090; step 2
+  uses it and stops early on evaluation ([[experiments/Expert]], Compute check, 2026-11-20).
 - **What counts as success:** [[decisions/0011 Success and the main metric]] (2026-11-19).
 - **Camera rig and resolution:** [[decisions/0010 RGB camera at the depth camera's pose]] (2026-11-19).
 - **Frozen or fine-tuned encoder:** both, as Experiment 3 of [[project/Paper Plan]] (2026-11-19).

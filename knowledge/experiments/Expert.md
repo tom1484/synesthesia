@@ -241,14 +241,92 @@ on another host.
     it; it changes the teacher's observation, not the student's.
   - Either is a retrain: about 33 h and $8.50 at `expert-v1`'s pace.
 
+## Compute check (2026-11-20)
+
+Step 1 of [[experiments/Experiment Plan]]: does expert training use the machine fully, and would more
+environments or a faster GPU finish sooner?
+
+**Stored `expert-v1` records** (`20261101-171330-R1-full` TensorBoard; py-spy profile of
+`20261101-051318-R1-prof-patch`):
+
+- Per epoch: 5.58 s stepping the simulation, 0.29 s for the PPO update (95% / 5%). Steady from the
+  first to the last 2,000 epochs (median 23,500 env-steps/s while stepping, 22,200 overall).
+- 74% of the main thread's samples sit in `gym.simulate` (`vec_task.py:466`), 4.5% in
+  `fetch_results`, 8.4% in `reset_idx`.
+- The old runs logged no per-core CPU use and no GPU power, so new timing runs measured them.
+
+**Timing runs.** `infra/smoke/teacher_bench.sh` runs upstream's settings (PPO horizon 16, 8 minibatches
+per epoch) while `infra/smoke/sample_usage.py` records CPU use per core and per thread, and GPU
+utilization, clock and power, every 2 s. Medians exclude the first 60 s and the first 5 epochs.
+Instances `b3090` (RTX 3090, i7-12700KF, Virginia, $0.307/hr; power capped at 250 W, PCIe gen 3 ×4)
+and `b4090` (RTX 4090, Ryzen 9 9950X3D, South Korea, $0.451/hr; 450 W, PCIe gen 4 ×8), queued with
+`queue --stop-instance`. Every run exited 0 with no PhysX buffer overflow.
+
+| Run | GPU | Envs | Env-steps/s | GPU busy | Power / limit | SM clock | GPU memory | Busy CPU cores | Main thread |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| `20261120-012917-bench_expert_n8192_3090` | 3090 | 8,192 | 14,318 | 93% | 85% | 1,980 MHz | 8.4 GB | 1.33 of 20 | 19% |
+| `20261120-013601-bench_expert_n16384_3090` | 3090 | 16,384 | 15,169 | 94% | 85% | 1,950 MHz | 13.5 GB | 1.42 | |
+| `20261120-014517-bench_expert_n24576_3090` | 3090 | 24,576 | 15,343 | 94% | 84% | 1,950 MHz | 18.6 GB | 1.44 | |
+| `20261120-013237-bench_expert_n8192_4090` | 4090 | 8,192 | 28,124 | 90% | 35% | 2,790 MHz | 8.6 GB | 1.43 of 8 | 19% |
+| `20261120-013619-bench_expert_n16384_4090` | 4090 | 16,384 | 30,844 | 89% | 37% | 2,790 MHz | 13.7 GB | 1.58 | 21% |
+| `20261120-014102-bench_expert_n24576_4090` | 4090 | 24,576 | 30,491 | 90% | 38% | 2,790 MHz | 18.8 GB | 1.65 | |
+
+**What it means:**
+
+- **The CPU is not the limit.** The whole process uses about 1.3–1.7 cores. The main thread is busy
+  about 20% of the time and otherwise waits for the GPU; four other threads run at about 30% each.
+  More cores or more CPU-side parallelism would not help. (Before the reset patch the CPU did matter:
+  per-env Python loops made a 2016 Xeon 2.5 times slower.)
+- **The GPU's physics is the limit, and it scales with the number of environments.** Doubling or
+  tripling the environments raises throughput by only 6–10%, so each epoch takes nearly 2–3 times
+  as long. More environments do not finish sooner. The 4090 draws only 35% of its power at full
+  clock, so PhysX is bound by something other than arithmetic (memory traffic or the chain of
+  dependent kernels); nothing in our code can change that.
+- **Per step, the physics is heavy:** 6 simulation steps per control step, 2 substeps each, 8 solver
+  iterations, contacts collected on every substep (`AllegroArmMOAR.yaml`). Lowering any of these
+  would change the simulation against upstream, so they stay.
+- **The GPU and its host matter most.** For upstream's 2.63 billion env-steps:
+
+  | Machine | Env-steps/s | Hours | Cost |
+  | --- | --- | --- | --- |
+  | `r1b`: 3090, i7-13700K, $0.258/hr | 22,533 | 32.5 | $8.40 |
+  | `b3090`: 3090 capped at 250 W on PCIe 3 ×4, $0.307/hr | 14,318 | 51 | $15.70 |
+  | `b4090`: 4090, $0.451/hr | 28,124 | 26 | $11.70 |
+
+  Two 3090s can differ by 1.6 times: check the power limit and PCIe link of a rented card
+  (`nvidia-smi --query-gpu=power.limit,pcie.link.gen.current,pcie.link.width.current`).
+- **Fewer updates:** `expert-v1`'s training reward was still rising at the end. It reached 80% of
+  its final value at epoch 12,240 (20.3 h), 90% at 13,785 (22.8 h) and 95% at 14,927 (24.6 h). Its
+  curve says nothing safe about `expert-v2`, whose input changes, so the length is decided by
+  evaluating checkpoints while it trains.
+
+**Cost of the check:** about $0.50 (two instances for about 40 minutes each).
+
 ## Next: `expert-v2`
 
-The user chose to retrain on 2026-11-19, after two checks ([[experiments/Experiment Plan]], steps
-1–2):
+**Settings from the compute check:** an RTX 4090 at 8,192 environments with upstream's PPO settings,
+about 26 h for the full 20,100 epochs. Checkpoints are evaluated with the paper's protocol while it
+trains, on a cheap GPU from GCS, and training stops early once turns per episode stop improving.
 
-1. **Machine use:** whether expert training uses the CPU and GPU fully, and whether more parallel
-   environments, a faster GPU or fewer updates would finish sooner for the same money. The profile
-   above says the patched code is GPU-bound on a fast-CPU 3090.
-2. **The fix for the two-turn failure:** how Robot Synesthesia's paper and code avoid it (not checked
-   yet), then random start orientations, a sign-free orientation input, or both. A short run tests
-   the fix before the full one.
+**The paper and the two-turn failure (checked 2026-11-20):**
+
+- Robot Synesthesia's text (§IV-C1) lists the teacher's input as the hand's joint positions, binary
+  touch, the rotation axis, the previous joint targets, and the object's position, velocity, angular
+  velocity and shape embedding. **Object orientation is not in that list.** (Fig. 2's caption says
+  "object pose"; the text is the more specific.)
+- The paper does not state the start orientation, the episode length in training, or any handling
+  of quaternions or of several full turns.
+- The released code puts the full object pose, quaternion included, in the actor's observation
+  (`obj_buf[:, :7]`, `allegro_arm_morb_axis.py` `compute_contact_observations`), and every reset
+  starts at the identity orientation (`useInitRandomRotation` is False; when True it randomizes
+  about z, not x).
+
+**Fix options in the task** (`# dml:` patches, default off):
+
+- `task.env.hideObjectRot=True`: zeros the quaternion in the actor's observation, as in the paper's
+  text. The critic's states keep it. The input size is unchanged.
+- `task.env.initRotXRandom=True`: a uniform random start rotation about x at every reset.
+
+**Fix test (next):** short runs of `hideObjectRot` alone and with `initRotXRandom`, evaluated for
+turns per episode against `expert-v1`'s checkpoint at the same epoch. Both must also be evaluated
+with the same options (`evaluate.overrides`).
