@@ -29,6 +29,19 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
 
 ## Done so far
 
+- **Implementation while `expert-v2` trains** (2026-11-20, commits 79f377c..3075498, 76 CPU tests pass):
+  - policy camera at the depth pose (224, fov 69.4), created inside upstream's camera loop
+    (`task.env.policyRgb`; cameras added later read other envs' images); fixed colors work after
+    fixing upstream's `color: False` repaint bug; camera shifts for RGB and depth evaluation;
+  - `objectSubset` patch; `camera_cost`, `probe`, `train_policy` stages; RGB policy and losses;
+    Depth Anything V2 teacher; paired-data recording; depth-policy loader; expert-demos and BC
+    wrappers (`dml/wrappers/`); driver kinds rl_games / depth / rgb in `evaluate`.
+  - **Mid-flight:** point-cloud mode runs only 175 env-steps/s at 256 envs (upstream's per-env
+    Open3D loop in `vec_task.fetch_imagined_pointcloud`). Next: vectorize it on the GPU (sample each
+    link's mesh in its own frame, then apply the link pose; same distribution) before recording
+    expert-demos or paired-data. Cost queue `cost` on `work` was still running; results in GCS
+    (`*cost_camera*`). First numbers: RGB about 23 KB/frame with zlib, capture 1.4 ms/step.
+  - GCS downloads to Vast cost about $0.12/GB: record and train on the same machine.
 - **Step 2 fix test** (2026-11-20, [[experiments/Expert]], Fix test): hiding the object's
   quaternion from the expert, as the paper's input list does, removes the two-turn wall: 4.66 turns
   per episode, CRR 512 and 38.5 s survival after 1,300 epochs. Random starts on top did worse.
