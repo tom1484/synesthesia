@@ -81,11 +81,12 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
 
 ## Instances and budget
 
-- **Vast lists no instances** under the configured API key (checked 2026-11-19).
-  - The local registry still names `eval`, `r1b` and `trace`, which `gpu status` shows as `gone?`.
-  - Their runs are in GCS.
-  - Account credit: $25.00. Either the instances were destroyed, or the CLI key now acts on another
-    account, such as a Vast team. The user should confirm.
+- **The Vast CLI now acts on the team** (checked 2026-11-19: `is_team: true`, $25.00 credit, no
+  instances). Creating the team copied the personal key into it.
+  - `eval`, `r1b` and `trace` were rented on the personal account, so the team key can't see them
+    and `gpu status` shows them as `gone?`. Their runs are in GCS. The owner checks the personal
+    account in the console and destroys any that remain, since stopped instances still bill for disk.
+  - The owner may replace the copied key with a fresh team key (`infra/GUIDE.md`, Collaborators).
 - **Spent since 2026-11-19:** $0 of the $50 budget.
 
 ## Open Questions

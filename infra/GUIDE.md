@@ -47,7 +47,7 @@ Three rules hold everything together:
 | GitHub repo | `origin`: `git@github.com:tom1484/synesthesia.git`, private; `upstream`: the published in-hand-rotation code | created 2026-11-02; no collaborators yet |
 | `gpu` CLI | `infra/bin/gpu`, linked as `~/.local/bin/gpu` | on your PATH |
 | Config | `infra/config.yaml` (git-ignored); shared values in `infra/config.example.yaml` | filled in |
-| Vast team | for collaborators ([Collaborators](#collaborators)) | not created yet; `r1b` (stopped) is on the personal account |
+| Vast team | for collaborators ([Collaborators](#collaborators)) | created by 2026-11-19 with $25 credit; the CLI's key acts on the team (`vastai show user`: `is_team: true`). `eval`, `r1b` and `trace` were rented on the personal account |
 | Docker image | `ghcr.io/tom1484/synesthesia-env:py38-cu121-8a9790f078a1` | public; the digest is pinned in `infra/docker/IMAGE`. Has the feature-extraction environment and the W&B tools. `r1b` (2026-11-01) runs it |
 | GCS bucket | `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
@@ -99,6 +99,10 @@ so a collaborator copies it unchanged.
    it.
    - In the console, switch to the team, then Keys → create an API key → `vastai set api-key <KEY>`
      in your terminal.
+   - Creating the team also copies your personal API key into it, and that copy then acts on the
+     team. Create a fresh team key anyway and delete the copy, so every key in the team is one you
+     made on purpose and can revoke alone.
+   - Check: `vastai show user --raw` shows `"is_team": true` and the team's credit.
    - From then on, `gpu launch` rents on the team's credit, and you see the collaborators'
      instances in the console.
    - Your `gpu` registry keeps listing instances by ID, so a personal-account instance would show
