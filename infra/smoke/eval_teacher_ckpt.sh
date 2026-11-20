@@ -21,9 +21,12 @@ if [ -z "$run_dir" ]; then
   run_dir=$ROOT/$PAT
 fi
 RUN=$(basename "$run_dir")
-ck=$(cd "$run_dir" && find . -path '*/nn/*' \( -name "last_*ep_${EPOCH}_*.pth" -o -name "last_*ep${EPOCH}rew*.pth" \) | sort | tail -1)
+# The periodic save (last_<name>_ep_<E>_rew_<R>.pth) first; the final epoch's other copy
+# (last_<name>ep<E>rew[<R>].pth) only if there is none.
+ck=$(cd "$run_dir" && find . -path '*/nn/*' -name "last_*ep_${EPOCH}_*.pth" | sort | tail -1)
+[ -n "$ck" ] || ck=$(cd "$run_dir" && find . -path '*/nn/*' -name "last_*ep${EPOCH}rew*.pth" | sort | tail -1)
 [ -n "$ck" ] || { echo "no checkpoint for epoch $EPOCH in $run_dir" >&2; ls -R "$run_dir" | tail -20 >&2; exit 1; }
 ck=${ck#./}
 echo "evaluating $RUN / $ck"
 exec python -m dml.stages.evaluate exp=R1 "driver.name=$RUN-ep$EPOCH" "driver.run=$RUN" \
-  "driver.checkpoint=$ck" seed=0 "$@"
+  "driver.checkpoint='$ck'" seed=0 "$@"   # quoted: rl_games names can contain [ ]
