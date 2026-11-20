@@ -275,8 +275,14 @@ and `b4090` (RTX 4090, Ryzen 9 9950X3D, South Korea, $0.451/hr; 450 W, PCIe gen 
 
 - **The CPU is not the limit.** The whole process uses about 1.3–1.7 cores. The main thread is busy
   about 20% of the time and otherwise waits for the GPU; four other threads run at about 30% each.
-  More cores or more CPU-side parallelism would not help. (Before the reset patch the CPU did matter:
-  per-env Python loops made a 2016 Xeon 2.5 times slower.)
+  More cores would not help. (Before the reset patch the CPU did matter: per-env Python loops made a
+  2016 Xeon 2.5 times slower.)
+- **Correction (2026-11-20, fix test): single-core speed still matters.** On `fx2` (4090, EPYC 7K62,
+  a 2019 server CPU) the same settings ran at 17,300 env-steps/s against 28,100 on `b4090`
+  (Ryzen 9 9950X3D). The GPU was 72% busy instead of 90%, and the four worker threads ran at
+  40–56% of a core instead of about 28%. The GPU waits on those threads, so a fast desktop CPU is
+  worth choosing. Four threads matches PhysX's `num_threads: 4` (`isaacgymenvs/cfg/config.yaml`,
+  commented "for CPU PhysX only"); whether raising it helps on GPU PhysX is untested.
 - **The GPU's physics is the limit, and it scales with the number of environments.** Doubling or
   tripling the environments raises throughput by only 6–10%, so each epoch takes nearly 2–3 times
   as long. More environments do not finish sooner. The 4090 draws only 35% of its power at full
