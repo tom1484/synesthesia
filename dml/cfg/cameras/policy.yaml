@@ -1,0 +1,13 @@
+# The RGB policy camera (knowledge/decisions/0010): one 224 x 224 color image from the depth camera's
+# exact pose (upstream create_camera; dml.sim.cameras.DEPTH_CAMERA_*), in every env.
+kind: policy
+width: 224
+height: 224
+# Horizontal field of view, the depth camera's 69.4 degrees. The depth image is 96 x 72 (4:3), so the
+# square image covers the depth camera's whole view plus a band above and below it.
+fov: 69.4
+# Camera-shift evaluation (Experiment 4): move by shift_m along a random direction and turn by
+# turn_deg about a random axis, drawn per env from shift_seed. Zero for training and recording.
+shift_m: 0.0
+turn_deg: 0.0
+shift_seed: 0

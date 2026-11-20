@@ -148,6 +148,13 @@ class AllegroArmMOAR(VecTask):
         # The paper's teacher input lists object position and velocities, not orientation; with the
         # quaternion, expert-v1 stalled where it returns to its start value after two turns.
         self.hide_object_rot = bool(self.cfg['env'].get('hideObjectRot', False))
+        # dml: objectSubset limits each env's object to these names of the set (e.g. the training or the
+        # held-out shapes); objectAssign 'random' draws one per env as upstream does, 'cycle' gives env i
+        # the (i mod n)-th, for balanced evaluation. Unset (default) keeps upstream's draw over the set.
+        self.object_subset = list(self.cfg['env'].get('objectSubset') or [])
+        self.object_assign = self.cfg['env'].get('objectAssign', 'random')
+        assert self.object_assign in ('random', 'cycle'), self.object_assign
+        self.object_subset_ids = None
         self.torque_control = self.cfg["env"].get("torqueControl", True)
         self.skill_step = self.cfg["env"].get("skill_step", 50)
         self.ignore_z = (self.object_type == "pen")
@@ -190,6 +197,10 @@ class AllegroArmMOAR(VecTask):
 
         self.object_set_id = self.cfg["env"].get("objSet", "0")
         self.used_training_objects = self.object_sets[str(self.object_set_id)]
+        if self.object_subset:  # dml: see objectSubset above
+            unknown = [n for n in self.object_subset if n not in self.used_training_objects]
+            assert not unknown, f"objectSubset names not in set {self.object_set_id}: {unknown}"
+            self.object_subset_ids = [self.used_training_objects.index(n) for n in self.object_subset]
         self.num_training_objects = len(self.used_training_objects)
 
         if self.object_set_id == "cross":
@@ -697,7 +708,12 @@ class AllegroArmMOAR(VecTask):
             self.hand_indices.append(hand_idx)
 
             # add object
-            obj_class_indice = np.random.randint(0, len(self.used_training_objects), 1)[0]
+            if self.object_subset_ids is None:
+                obj_class_indice = np.random.randint(0, len(self.used_training_objects), 1)[0]
+            elif self.object_assign == "cycle":  # dml: see objectSubset in __init__
+                obj_class_indice = self.object_subset_ids[i % len(self.object_subset_ids)]
+            else:
+                obj_class_indice = self.object_subset_ids[np.random.randint(0, len(self.object_subset_ids), 1)[0]]
             select_obj = self.used_training_objects[obj_class_indice]
             # randomize initial quat
             if self.object_set_id == "cross": 

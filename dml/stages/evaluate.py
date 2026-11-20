@@ -34,7 +34,7 @@ from dml.stages._main import Run, main
 
 def evaluate(run: Run) -> None:
     cfg, e = run.cfg, run.cfg.evaluate
-    upstream = compose_upstream(list(cfg.task.upstream) + [
+    upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + list(e.overrides))
     task = make_task(upstream)
     driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver),stochastic=e.stochastic)

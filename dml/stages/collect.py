@@ -43,7 +43,7 @@ def collect(run: Run) -> None:
     if (out / MANIFEST).exists():
         raise FileExistsError(f"{out} already exists; datasets are immutable, pick a new name")
 
-    upstream = compose_upstream(list(cfg.task.upstream) + [
+    upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={c.num_envs}", f"seed={cfg.seed}", "headless=True",
         "++task.enableCameraSensors=True",  # keeps the graphics device; see dml.sim.cameras
     ])

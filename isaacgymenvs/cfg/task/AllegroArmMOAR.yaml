@@ -53,6 +53,8 @@ env:
   useInitRandomRotation: False
   initRotXRandom: False  # dml: random start rotation about x at each reset
   hideObjectRot: False  # dml: zero the object's quaternion in the actor's observation
+  objectSubset: []  # dml: object names each env may get (empty: the whole set, as upstream)
+  objectAssign: random  # dml: random (upstream's draw) or cycle (env i gets the (i mod n)-th)
 
   force_debug: False
   numTestEnvs: 16

@@ -1,0 +1,10 @@
+# expert-v2: the simulator-only expert with the object's quaternion hidden from its input
+# (task.env.hideObjectRot=True, the paper's teacher input; knowledge/experiments/Expert.md, Fix test).
+# Run 20261120-082510-train_expert-v2_s0, still training: x-axis.pth is its best training reward so far.
+# Promote to pretrained/expert-v2 when it finishes, then point `name` there and drop `run`.
+name: expert-v2
+run: 20261120-082510-train_expert-v2_s0
+checkpoint: x-axis/x-axisS1.0_C0.0_M0.02026-11-20_08-25-13-83810/nn/x-axis.pth
+stochastic: true     # how `collect` samples actions; `evaluate` uses evaluate.stochastic
+upstream:            # task overrides this policy needs, appended by every stage that runs it
+  - task.env.hideObjectRot=True

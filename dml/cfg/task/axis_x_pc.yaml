@@ -1,0 +1,14 @@
+# The axis task with the depth policy's inputs on, as upstream's scripts/collect_axis.sh and
+# bc_axis.sh run it: the 808-point cloud (512 camera + 168 hand + 128 touch points, pc_mode label)
+# and the student observation. Used to record expert-demos and paired-data, and to evaluate the depth
+# policy. The teacher still reads obs["obs"]; drivers take it from the observation dict.
+name: axis-x-pc
+axis: x
+upstream:
+  - task=AllegroArmMOAR
+  - task.env.objSet=C
+  - task.env.axis=x
+  - task.env.observationType=full_stack_pointcloud
+  - task.env.legacy_obs=False
+  - task.env.is_distillation=True
+  - task.env.ablation_mode=multi-modality-plus

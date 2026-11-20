@@ -8,7 +8,7 @@ Poses are in each environment's local frame, set with look-at (up is +z).
 """
 from __future__ import annotations
 
-from typing import Any, Sequence, Tuple
+from typing import Any, Dict, Sequence, Tuple
 
 import numpy as np
 from isaacgym import gymapi, gymtorch
@@ -41,6 +41,13 @@ class RgbRig:
         for env, handle, p, t in zip(self.task.envs, self.handles, positions, targets):
             self.gym.set_camera_location(handle, env, gymapi.Vec3(*map(float, p)), gymapi.Vec3(*map(float, t)))
 
+    def set_transforms(self, positions: np.ndarray, quats_xyzw: np.ndarray) -> None:
+        """Place each env's camera at a position and orientation (gymapi camera convention:
+        the camera looks along its local +x with +z up, as upstream's depth camera)."""
+        for env, handle, p, q in zip(self.task.envs, self.handles, positions, quats_xyzw):
+            t = gymapi.Transform(gymapi.Vec3(*map(float, p)), gymapi.Quat(*map(float, q)))
+            self.gym.set_camera_transform(handle, env, t)
+
     def capture(self) -> torch.Tensor:
         """Render every camera; returns uint8 (num_envs, H, W, 3) on the sim device."""
         # Same sequence as upstream's VecTask.fetch_camera_observations.
@@ -66,3 +73,79 @@ def sample_viewpoints(n: int, rng: np.random.Generator, target: Sequence[float],
     el = np.radians(rng.uniform(*elevation, size=n))
     offsets = np.stack([np.cos(el) * np.cos(az), np.cos(el) * np.sin(az), np.sin(el)], axis=1) * r[:, None]
     return (targets + offsets).astype(np.float32), targets.astype(np.float32)
+
+
+# Upstream's depth camera for the axis task (isaacgymenvs/tasks/base/vec_task.py, create_camera):
+# env-frame position (m) and Euler angles (degrees) for gymapi.Quat.from_euler_zyx.
+DEPTH_CAMERA_POS = (0.74333504, 0.24734959, 0.41341816)
+DEPTH_CAMERA_EULER_ZYX_DEG = (1.59006776, 34.56966209, -124.50969204)
+DEPTH_CAMERA_HFOV_DEG = 69.4
+
+
+def _quat_xyzw(q: "gymapi.Quat") -> np.ndarray:
+    return np.array([q.x, q.y, q.z, q.w], np.float64)
+
+
+def _axis_angle_quat(axis: np.ndarray, angle: float) -> np.ndarray:
+    axis = axis / np.linalg.norm(axis)
+    return np.concatenate([axis * np.sin(angle / 2), [np.cos(angle / 2)]])
+
+
+def _quat_mul(a: np.ndarray, b: np.ndarray) -> np.ndarray:
+    ax, ay, az, aw = a
+    bx, by, bz, bw = b
+    return np.array([aw * bx + ax * bw + ay * bz - az * by,
+                     aw * by - ax * bz + ay * bw + az * bx,
+                     aw * bz + ax * by - ay * bx + az * bw,
+                     aw * bw - ax * bx - ay * by - az * bz])
+
+
+def policy_camera_poses(n: int, shift_m: float = 0.0, turn_deg: float = 0.0,
+                        rng: np.random.Generator = None) -> Tuple[np.ndarray, np.ndarray]:
+    """The policy camera's pose in each env: the depth camera's exact pose (decision 0010), or, for the
+    camera-shift experiment, moved `shift_m` metres along a random direction and turned `turn_deg`
+    degrees about a random axis through the camera (a fresh direction and axis per env).
+    Returns positions (n, 3) and quaternions (n, 4, xyzw), in the env frame."""
+    q0 = _quat_xyzw(gymapi.Quat.from_euler_zyx(*np.radians(DEPTH_CAMERA_EULER_ZYX_DEG)))
+    pos = np.tile(np.asarray(DEPTH_CAMERA_POS, np.float64), (n, 1))
+    quat = np.tile(q0, (n, 1))
+    if shift_m or turn_deg:
+        rng = rng if rng is not None else np.random.default_rng(0)
+        for i in range(n):
+            if shift_m:
+                d = rng.normal(size=3)
+                pos[i] += shift_m * d / np.linalg.norm(d)
+            if turn_deg:
+                quat[i] = _quat_mul(_axis_angle_quat(rng.normal(size=3), np.radians(turn_deg)), q0)
+    return pos.astype(np.float32), quat.astype(np.float32)
+
+
+def _body_group(name: str) -> str:
+    """Which color group a rigid body of the xArm6 + Allegro (+ touch pads) asset belongs to."""
+    if name.endswith("_fsr"):
+        return "touch_pad"
+    if name.endswith("_tip"):
+        return "fingertip"
+    if name in ("world", "link_base") or (name.startswith("link") and name[4:].isdigit()):
+        return "arm"
+    return "hand"  # base_link, palm, palm_center, link_<k>.0
+
+
+def apply_fixed_colors(task: Any, colors: Dict[str, Sequence[float]]) -> Dict[str, int]:
+    """Give every env the same realistic colors (decision 0010), replacing Isaac Gym's random link
+    colors. `colors` maps group -> RGB in [0, 1] for groups arm, hand, fingertip, touch_pad, object.
+    Returns the number of bodies per group (from env 0)."""
+    gym = task.gym
+    names = gym.get_actor_rigid_body_names(task.envs[0], task.arm_hands[0])
+    groups = [_body_group(n) for n in names]
+    vec = {g: gymapi.Vec3(*map(float, c)) for g, c in colors.items()}
+    for env, hand, obj in zip(task.envs, task.arm_hands, task.objects):
+        for k, g in enumerate(groups):
+            gym.set_rigid_body_color(env, hand, k, gymapi.MESH_VISUAL, vec[g])
+        for k in range(gym.get_actor_rigid_body_count(env, obj)):
+            gym.set_rigid_body_color(env, obj, k, gymapi.MESH_VISUAL, vec["object"])
+    counts: Dict[str, int] = {}
+    for g in groups:
+        counts[g] = counts.get(g, 0) + 1
+    counts["object"] = gym.get_actor_rigid_body_count(task.envs[0], task.objects[0])
+    return counts

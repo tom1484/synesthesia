@@ -5,3 +5,4 @@ name: privteacher-axis-x-r1
 run: 20261101-171330-R1-full
 checkpoint: x-axis/x-axisS1.0_C0.0_M0.02026-11-01_17-13-34-83810/nn/x-axis.pth
 stochastic: true     # how `collect` samples actions; `evaluate` uses evaluate.stochastic
+upstream: []         # task overrides this policy needs, appended by every stage that runs it

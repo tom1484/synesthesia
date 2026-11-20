@@ -1,0 +1,8 @@
+# expert-v1: the simulator-only expert, x axis, 20,100 PPO epochs on 8192 envs (run
+# 20261101-171330-R1-full), at its best training reward (214.6, epoch 19,452). It sees the object's
+# quaternion and fails after about two turns (knowledge/experiments/Expert.md). Same as privteacher_r1.
+name: expert-v1
+run: 20261101-171330-R1-full
+checkpoint: x-axis/x-axisS1.0_C0.0_M0.02026-11-01_17-13-34-83810/nn/x-axis.pth
+stochastic: true     # how `collect` samples actions; `evaluate` uses evaluate.stochastic
+upstream: []         # task overrides this policy needs, appended by every stage that runs it

@@ -42,7 +42,13 @@ class PolicyDriver:
         self.stochastic = stochastic
 
     @torch.no_grad()
-    def act(self, obs: torch.Tensor) -> torch.Tensor:
-        """Sampled (or mean) actions, clamped to [-1, 1] as rl_games does before stepping."""
+    def act(self, obs) -> torch.Tensor:
+        """Sampled (or mean) actions, clamped to [-1, 1] as rl_games does before stepping.
+
+        `obs` is the task's observation: a tensor (legacy_obs=True) or, with the point-cloud inputs on
+        (dml/cfg/task/axis_x_pc.yaml), a dict whose "obs" entry is the teacher's vector, as upstream's
+        distill_collect.py reads it."""
+        if isinstance(obs, dict):
+            obs = obs["obs"]
         res = self.model({"is_train": False, "prev_actions": None, "obs": obs, "rnn_states": None})
         return torch.clamp(res["actions"] if self.stochastic else res["mus"], -1.0, 1.0)

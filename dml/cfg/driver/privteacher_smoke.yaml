@@ -3,3 +3,4 @@
 name: privteacher-axis-x-smoke
 checkpoint: model.pth
 stochastic: true
+upstream: []         # task overrides this policy needs, appended by every stage that runs it

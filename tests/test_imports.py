@@ -7,7 +7,7 @@ import pytest
 
 import dml
 
-SIM_ONLY = {"dml.sim", "dml.stages.collect", "dml.stages.evaluate"}
+SIM_ONLY = {"dml.sim", "dml.stages.collect", "dml.stages.evaluate", "dml.stages.camera_cost"}
 
 
 class BlockIsaacGym:

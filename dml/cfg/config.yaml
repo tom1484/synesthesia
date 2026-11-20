@@ -29,6 +29,22 @@ collect:
   warmup: 40         # steps before the first round
   shard_size: 1024
 
+# Fixed, realistic colors for every rendered image (knowledge/decisions/0010), RGB in [0, 1]; set by
+# dml.sim.cameras.apply_fixed_colors. The object color is the same for every shape, so color says
+# nothing about which shape is held.
+colors:
+  arm: [0.86, 0.86, 0.84]        # xArm6: white-gray
+  hand: [0.13, 0.13, 0.14]       # Allegro links and palm: black
+  fingertip: [0.92, 0.92, 0.90]  # Allegro fingertips: white
+  touch_pad: [0.30, 0.30, 0.33]  # touch sensor pads: dark gray
+  object: [0.90, 0.55, 0.20]     # every object: orange
+
+camera_cost:         # dml.stages.camera_cost: recording speed and size with the policy camera
+  num_envs: 64
+  warmup: 20         # steps before timing
+  steps: 100         # steps timed without rendering, then the same number rendering every step
+  sample_frames: 16  # frames kept for the compression estimate and the preview
+
 evaluate:
   episodes: 500      # one per env, as in Robot Synesthesia's Table I; each runs up to the task's 50 s
   stochastic: false  # mean actions; true samples them as in training
