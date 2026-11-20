@@ -1,6 +1,131 @@
-"""Held-out geometry probes on a frozen encoder (object position, hand-object geometry).
+"""Representation analysis (Paper Plan 3.3) and encoder checks (Experiment Plan step 7). GPU, no Isaac Gym.
 
-Not written yet; see knowledge/plans/Experiment Code Layout.md (Pipeline stages)."""
+    train --name probe_rgb_dino-da_act-3d_s1 -- python -m dml.stages.probe probe.kind=policy \
+        driver=rgb driver.run=<train_policy RUN_ID>
+
+`probe.kind`:
+- `policy`: an RGB policy (`driver`, a train_policy checkpoint). Its fused vectors on `probe.fit_dataset`
+  (paired-data, train split) fit linear probes that are scored on `probe.test_dataset` (paired data
+  recorded on the held-out shapes). Also the cosine agreement between the fused vector and the depth
+  policy's 3D summary (normalized with the policy's training statistics) on the held-out data.
+- `depth`: the same probes on the depth policy's stored 3D summaries: the reference.
+- `encoder`: a pretrained encoder (`probe.encoder`, under pretrained/<name>/encoder.pth; `none` for
+  random weights) on pretrain-images (`collect.dataset`): features are its patch tokens averaged over a
+  2 x 2 grid plus [CLS]; fitted on the train split, scored on the test split (held-out shapes).
+
+Writes metrics.json: R^2 per target (object position, orientation, object relative to the fingertips)
+on fit and test data, and the agreement for `policy`.
+"""
+from __future__ import annotations
+
+from typing import Dict, Tuple
+
+import numpy as np
+import torch
+
+from dml.data.shards import ShardReader, manifest_digest
+from dml.data.splits import load_splits
+from dml.paths import dataset_dir, policy_checkpoint, pretrained_dir
+from dml.probes.linear import cosine_agreement, geometry_targets, probe_scores
+from dml.stages._main import Run, main
+
+
+def pick(indices: np.ndarray, n: int, seed: int = 0) -> np.ndarray:
+    if len(indices) <= n:
+        return np.sort(indices)
+    return np.sort(np.random.default_rng(seed).choice(indices, n, replace=False))
+
+
+def read(data: ShardReader, field: str, idx: np.ndarray) -> np.ndarray:
+    return np.stack([np.asarray(data.get(field, int(i))) for i in idx])
+
+
+def targets(data: ShardReader, idx: np.ndarray) -> Dict[str, np.ndarray]:
+    return geometry_targets(read(data, "object_pos", idx), read(data, "object_quat", idx),
+                            read(data, "fingertip_pos", idx))
+
+
+@torch.no_grad()
+def batched(fn, data: ShardReader, idx: np.ndarray, fields, batch: int, device) -> np.ndarray:
+    out = []
+    for s in range(0, len(idx), batch):
+        part = idx[s:s + batch]
+        tensors = [torch.from_numpy(read(data, f, part)).to(device) for f in fields]
+        out.append(fn(*tensors).float().cpu().numpy())
+    return np.concatenate(out)
+
+
+def load_rgb_policy(path, device) -> Tuple[torch.nn.Module, dict]:
+    from types import SimpleNamespace
+    from dml.policies.rgb import RGBPolicy
+    state = torch.load(path, map_location="cpu")
+    p = SimpleNamespace(**state["policy"])
+    model = RGBPolicy(state["obs_dim"], state["num_actions"], arch=p.arch, image_size=p.image_size,
+                      patch_size=p.patch_size, token_dim=p.token_dim, fusion_hidden=p.fusion_hidden,
+                      action_units=tuple(p.action_units))
+    model.load_state_dict(state["model"])
+    return model.to(device).eval(), state
+
+
+def probe(run: Run) -> None:
+    cfg, pc = run.cfg, run.cfg.probe
+    device = torch.device(cfg.device)
+    metrics: Dict[str, object] = {"kind": pc.kind}
+    if pc.kind in ("policy", "depth"):
+        fit_root, test_root = dataset_dir(pc.fit_dataset), dataset_dir(pc.test_dataset)
+        fit, test = ShardReader(fit_root), ShardReader(test_root)
+        fit_idx = pick(load_splits(fit_root)["train"], pc.max_fit, cfg.seed)
+        test_idx = pick(np.arange(test.count), pc.max_test, cfg.seed)
+        inputs = {"fit": {"dataset": pc.fit_dataset, "manifest_digest": manifest_digest(fit_root)},
+                  "test": {"dataset": pc.test_dataset, "manifest_digest": manifest_digest(test_root)}}
+        if pc.kind == "policy":
+            path = policy_checkpoint(cfg.driver)
+            model, state = load_rgb_policy(path, device)
+            inputs["policy"] = str(path)
+
+            def features(data, idx):
+                return batched(lambda rgb, obs: model(rgb, obs.float())["fused"], data, idx,
+                               ("rgb", "student_obs"), pc.batch_size, device)
+            x_fit, x_test = features(fit, fit_idx), features(test, test_idx)
+            summary = (read(test, "summary", test_idx) - state["summary_mean"]) / np.maximum(state["summary_std"], 1e-5)
+            metrics["agreement_test"] = cosine_agreement(x_test, summary)
+            metrics["agreement_fit"] = cosine_agreement(
+                x_fit, (read(fit, "summary", fit_idx) - state["summary_mean"]) / np.maximum(state["summary_std"], 1e-5))
+        else:
+            x_fit, x_test = read(fit, "summary", fit_idx), read(test, "summary", test_idx)
+        metrics["probes"] = probe_scores(x_fit, targets(fit, fit_idx), x_test, targets(test, test_idx))
+        metrics["counts"] = {"fit": int(len(fit_idx)), "test": int(len(test_idx))}
+    elif pc.kind == "encoder":
+        from dml.encoders.vit import ViT
+        root = dataset_dir(cfg.collect.dataset)
+        data, splits = ShardReader(root), load_splits(root)
+        enc = ViT(cfg.encoder.arch, image_size=cfg.encoder.image_size, patch_size=cfg.encoder.patch_size)
+        inputs = {"images": {"dataset": cfg.collect.dataset, "manifest_digest": manifest_digest(root)},
+                  "encoder": pc.encoder}
+        if pc.encoder != "none":
+            state = torch.load(pretrained_dir(pc.encoder) / "encoder.pth", map_location="cpu")
+            state = state.get("model", state)
+            enc.load_state_dict({k[len("encoder."):]: v for k, v in state.items() if k.startswith("encoder.")})
+        enc.to(device).eval()
+        g = enc.grid
+
+        def feats(rgb):
+            tokens = enc(rgb)
+            grid = tokens[:, 1:].transpose(1, 2).reshape(len(rgb), -1, g, g)
+            pooled = torch.nn.functional.adaptive_avg_pool2d(grid, 2).flatten(1)
+            return torch.cat([tokens[:, 0], pooled], dim=1)
+        fit_idx = pick(splits["train"], pc.max_fit, cfg.seed)
+        test_idx = pick(splits["test"], pc.max_test, cfg.seed)
+        x_fit = batched(feats, data, fit_idx, ("rgb",), pc.batch_size, device)
+        x_test = batched(feats, data, test_idx, ("rgb",), pc.batch_size, device)
+        metrics["probes"] = probe_scores(x_fit, targets(data, fit_idx), x_test, targets(data, test_idx))
+        metrics["counts"] = {"fit": int(len(fit_idx)), "test": int(len(test_idx))}
+    else:
+        raise ValueError(f"probe.kind {pc.kind!r}")
+    run.log(f"probe {pc.kind}: {metrics}")
+    run.write_inputs(inputs)
+    run.write_metrics(metrics, variant=pc.kind, split="heldout-objects")
+
 
 if __name__ == "__main__":
-    raise SystemExit("dml.stages.probe is not implemented yet")
+    main("probe", probe)

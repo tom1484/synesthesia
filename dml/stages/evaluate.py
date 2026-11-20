@@ -48,6 +48,18 @@ def evaluate(run: Run) -> None:
     elif kind == "depth":  # needs the point-cloud inputs: task=axis_x_pc
         from dml.sim.depth_policy import DepthPolicy
         driver = DepthPolicy(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
+        cam = cfg.cameras
+        if cam.get("shift_m") or cam.get("turn_deg"):
+            # Experiment 4: move the depth camera itself (upstream's camera, handle 0 in every env); the
+            # pose used to turn depth into points stays the calibrated one, as for a bumped camera.
+            from isaacgym import gymapi
+            from dml.sim.cameras import policy_camera_poses
+            pos, quat = policy_camera_poses(task.num_envs, cam.shift_m, cam.turn_deg,
+                                            np.random.default_rng(cam.shift_seed))
+            for env, p_, q_ in zip(task.envs, pos, quat):
+                task.gym.set_camera_transform(0, env, gymapi.Transform(gymapi.Vec3(*map(float, p_)),
+                                                                      gymapi.Quat(*map(float, q_))))
+            run.log(f"depth camera moved {cam.shift_m} m and turned {cam.turn_deg} deg")
     elif kind == "rgb":
         from omegaconf import OmegaConf
         from dml.sim.cameras import apply_fixed_colors, make_rig, policy_camera_poses
@@ -90,7 +102,7 @@ def evaluate(run: Run) -> None:
             f"{m['ttf_s']['std']:.1f} s, ended by {m['ended_by']}, unexplained {m['ended_unexplained']}")
     run.write_inputs({"policy": driver_inputs(cfg.driver)})
     cam_variant = []
-    if kind == "rgb" and (cfg.cameras.shift_m or cfg.cameras.turn_deg):
+    if kind in ("rgb", "depth") and (cfg.cameras.get("shift_m") or cfg.cameras.get("turn_deg")):
         cam_variant = [f"shift={cfg.cameras.shift_m}m", f"turn={cfg.cameras.turn_deg}deg"]
     variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides) + cam_variant
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])

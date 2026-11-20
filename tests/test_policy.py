@@ -60,3 +60,28 @@ def test_train_policy_runs_and_resumes(workspace, tmp_path, target, encoder, fre
     assert torch.load(ckpt / "last.pth", map_location="cpu")["epoch"] == 2
     metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
     assert metrics["stage"] == "train_policy" and "bc" in metrics["val"]
+
+
+def test_probes_recover_linear_geometry():
+    import numpy as np
+    from dml.probes.linear import cosine_agreement, geometry_targets, probe_scores, quat_to_rot6
+    rng = np.random.default_rng(0)
+    q = rng.normal(size=(400, 4))
+    rot = quat_to_rot6(q)
+    assert np.allclose(rot, quat_to_rot6(-q))  # no sign ambiguity
+    pos, tips = rng.normal(size=(400, 3)), rng.normal(size=(400, 4, 3))
+    t = geometry_targets(pos, q, tips)
+    x = np.concatenate([pos, rot, t["object_minus_fingertips"], rng.normal(size=(400, 5))], axis=1)
+    scores = probe_scores(x[:300], {k: v[:300] for k, v in t.items()}, x[300:], {k: v[300:] for k, v in t.items()})
+    assert all(s["r2_test"] > 0.99 for s in scores.values())
+    assert cosine_agreement(x, x)["mean"] > 0.999
+
+
+def test_probe_stage_on_depth_summaries(workspace, tmp_path):
+    from dml.stages import _main, probe as stage
+    make_paired(workspace / "datasets" / "pd")
+    make_paired(workspace / "datasets" / "pdh")
+    _main.main("probe", stage.probe, argv=["device=cpu", "probe.kind=depth", "probe.fit_dataset=pd",
+                                            "probe.test_dataset=pdh"])
+    metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
+    assert set(metrics["probes"]) == {"object_pos", "object_rot6", "object_minus_fingertips"}

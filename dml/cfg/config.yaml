@@ -71,6 +71,15 @@ policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper 
   num_workers: 6
   log_every: 50
 
+probe:               # dml.stages.probe: linear 3D probes and summary agreement (Paper Plan 3.3)
+  kind: policy       # policy (an RGB policy: driver=rgb driver.run=...) | depth | encoder
+  fit_dataset: paired-data-v1          # train split: training shapes
+  test_dataset: paired-data-heldout-v1 # recorded on the held-out shapes (collect.objects=heldout)
+  encoder: none      # kind encoder: a pretrained encoder's name, or none
+  max_fit: 20000
+  max_test: 10000
+  batch_size: 256
+
 evaluate:
   episodes: 500      # one per env, as in Robot Synesthesia's Table I; each runs up to the task's 50 s
   stochastic: false  # mean actions; true samples them as in training
