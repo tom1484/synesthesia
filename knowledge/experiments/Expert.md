@@ -373,3 +373,37 @@ same way, without the override.
 
 **Chosen for `expert-v2`:** `task.env.hideObjectRot=True` alone, the paper's teacher input. Every
 use of `expert-v2` (evaluation, `collect`) must pass the same option.
+
+## `expert-v2` checkpoint evaluation (2026-11-20)
+
+Training run `20261120-082510-train_expert-v2_s0` (`b4090`, still training). Its periodic checkpoints,
+pulled from GCS, were evaluated on `work` (RTX 3090) with the paper's protocol (500 episodes, 50 s,
+mean actions, identity start, seed 0, `evaluate.overrides=["task.env.hideObjectRot=True"]`) by
+`infra/smoke/eval_teacher_ckpt.sh`, as queue `eval-expert-v2` (`--stop-instance`). About 2 min per run.
+"Held-out" is the `c-pilot` split's four held-out shapes (123 of the 500 episodes).
+
+| Epoch | Run | CRR | TTF (s) | Turns (held-out / training shapes) | Max turns | Full 50 s | Early ends at 1.8–2.1 turns | Tilt / drift / fall |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| 1,300 | `20261120-182120-eval_expert-v2_s0_ep1300` | 746.5 ± 360.2 | 40.0 ± 17.1 | 6.66 (5.50 / 7.03) | 10.3 | 71% | 3% | 28% / 3% / 1% |
+| 2,000 | `20261120-182332-eval_expert-v2_s0_ep2000` | 866.5 ± 375.2 | 41.4 ± 15.9 | 8.03 (7.23 / 8.29) | 11.8 | 74% | 4% | 24% / 1% / 1% |
+| 3,000 | `20261120-182515-eval_expert-v2_s0_ep3000` | 952.0 ± 386.0 | 42.1 ± 15.1 | 8.71 (7.99 / 8.94) | 12.5 | 75% | 2% | 24% / 0% / 2% |
+| 4,000 | `20261120-182657-eval_expert-v2_s0_ep4000` | 982.6 ± 406.1 | 41.8 ± 15.6 | 9.03 (8.88 / 9.08) | 12.9 | 73% | 2% | 25% / 1% / 2% |
+| 5,000 | `20261120-182841-eval_expert-v2_s0_ep5000` | 987.5 ± 431.3 | 40.8 ± 16.3 | 9.08 (8.23 / 9.36) | 13.1 | 71% | 4% | 28% / 0% / 2% |
+| 7,000 | `20261120-183417-eval_expert-v2_s0_ep7000` | **1031.5 ± 408.7** | 42.6 ± 15.3 | 9.48 (8.47 / 9.81) | 13.4 | 78% | 3% | 22% / 0% / 1% |
+| 7,500 | `20261120-183758-eval_expert-v2_s0_ep7500` | 1031.3 ± 409.5 | **42.9 ± 15.1** | 9.46 (8.37 / 9.81) | 13.2 | 77% | 1% | 22% / 0% / 1% |
+
+(Paper, teacher, x axis: CRR 985.9 ± 174.1, TTF 45.1 ± 2.6 s. Its ± is over 3 trained policies; ours
+is over episodes, so the spreads are not comparable.) `20261120-183229-eval_expert-v2_s0_ep6000` failed:
+rl_games wrote no periodic checkpoint at epoch 6,000 (5,900 and 6,100 exist).
+
+- **It reaches the paper's numbers.** From epoch 4,000 on, CRR is at or above the paper's 985.9; TTF
+  is 42–43 s against 45.1. Every episode end is explained; tilt beyond 0.4π ends nearly all early ones.
+- **No two-turn wall:** episodes run to 13 turns, and only 1–4% of early ends fall at 1.8–2.1 turns.
+- **Gains have flattened:** +116 CRR from 1,300 to 3,000, +35 from 3,000 to 5,000, +44 from 5,000 to
+  7,000, 0 from 7,000 to 7,500. With a per-episode spread near 400, one 500-episode run has a
+  standard error of about 18, so 5,000 → 7,000 is a small gain and 7,000 → 7,500 none. Turns:
+  9.08 → 9.48 → 9.46.
+- **Held-out shapes trail by about 1.4 turns** at 7,000 (8.47 against 9.81).
+- At epoch 1,300 the full run scores 746.5 against 512.2 for the 1,300-epoch fix-test run with the same
+  settings. One seed each; not investigated.
+- **Cost:** about $0.10 (`work`, 18:20–18:40 UTC; stopped by the queue).
