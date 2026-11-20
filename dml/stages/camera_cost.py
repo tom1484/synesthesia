@@ -26,7 +26,7 @@ import torch
 from omegaconf import OmegaConf
 
 from dml.paths import policy_checkpoint
-from dml.sim.cameras import RgbRig, apply_fixed_colors, policy_camera_poses
+from dml.sim.cameras import apply_fixed_colors, make_rig, policy_camera_poses, policy_rgb_overrides
 from dml.sim.driver import PolicyDriver, driver_inputs
 from dml.sim.env import compose_upstream, make_task
 from dml.stages._main import Run, main
@@ -65,75 +65,76 @@ def camera_cost(run: Run) -> None:
     cfg, c, cam = run.cfg, run.cfg.camera_cost, run.cfg.cameras
     if cam.get("kind") != "policy":
         raise ValueError("camera_cost measures the policy camera; use cameras=policy")
+    with_camera = bool(c.get("with_camera", True))
     upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={c.num_envs}", f"seed={cfg.seed}", "headless=True",
         "++task.enableCameraSensors=True",  # keeps the graphics device; see dml.sim.cameras
-    ])
+    ] + (policy_rgb_overrides(cam) if with_camera else []))
     task = make_task(upstream)
     mem_task = gpu_memory_mib()
     driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver), stochastic=cfg.driver.stochastic)
-    rig = RgbRig(task, cam.width, cam.height, cam.fov)
-    pos, quat = policy_camera_poses(task.num_envs, cam.shift_m, cam.turn_deg, np.random.default_rng(cam.shift_seed))
-    rig.set_transforms(pos, quat)
-    groups = apply_fixed_colors(task, OmegaConf.to_container(cfg.colors, resolve=True))
-    run.log(f"{task.num_envs} envs, task {cfg.task.name}, camera {cam.width}x{cam.height} fov {cam.fov}; "
-            f"colored bodies {groups}")
+    rig, groups = None, {}
+    if with_camera:
+        rig = make_rig(task, cam)
+        pos, quat = policy_camera_poses(task.num_envs, cam.shift_m, cam.turn_deg,
+                                        np.random.default_rng(cam.shift_seed))
+        rig.set_transforms(pos, quat)
+        groups = apply_fixed_colors(task, OmegaConf.to_container(cfg.colors, resolve=True))
+    run.log(f"{task.num_envs} envs, task {cfg.task.name}, "
+            + (f"camera {cam.width}x{cam.height} fov {cam.fov}; colored bodies {groups}" if with_camera
+               else "no policy camera"))
 
     obs = task.reset()["obs"]
     for _ in range(c.warmup):
         obs = task.step(driver.act(obs))[0]["obs"]
     torch.cuda.synchronize()
 
+    # Steps only. With upstream's cameras (point-cloud mode) upstream renders every camera after every
+    # step, the policy camera included; in legacy mode nothing renders here.
     t0 = time.time()
     for _ in range(c.steps):
         obs = task.step(driver.act(obs))[0]["obs"]
     torch.cuda.synchronize()
     t_sim = time.time() - t0
 
-    frames, t_capture = [], 0.0
-    t0 = time.time()
-    for k in range(c.steps):
-        obs = task.step(driver.act(obs))[0]["obs"]
-        t1 = time.time()
-        rgb = rig.capture()
-        torch.cuda.synchronize()
-        t_capture += time.time() - t1
-        if k % max(1, c.steps // c.sample_frames) == 0 and len(frames) < c.sample_frames:
-            frames.append(rgb[: min(8, task.num_envs)].cpu().numpy())
-    t_cam = time.time() - t0
-    mem_end = gpu_memory_mib()
-
-    sample = np.concatenate(frames)  # (sample_frames * up to 8, H, W, 3)
-    save_preview(run.artifact("figures/preview.png"), sample[:: max(1, len(sample) // 32)][:32])
-    np.save(run.artifact("figures/sample_frames.npy"), sample[:8])
-
     n = task.num_envs
-    per_step = {"rgb": cam.width * cam.height * 3}
+    metrics = {"num_envs": n, "task": cfg.task.name, "with_camera": with_camera,
+               "env_steps_per_s_steps_only": n * c.steps / t_sim}
+    per_step = {"actions_float32": task.num_actions * 4}
     if isinstance(obs, dict):  # the depth policy's inputs (axis_x_pc)
         for key in ("pointcloud", "student_obs"):
             if key in obs:
                 v = obs[key]
                 per_step[f"{key}_float32"] = int(v[0].numel() * 4)
                 per_step[f"{key}_shape"] = list(v.shape[1:])
-    per_step["actions_float32"] = task.num_actions * 4
-    sizes = compressed_sizes(sample)
-    metrics = {
-        "num_envs": n,
-        "task": cfg.task.name,
-        "camera": OmegaConf.to_container(cam, resolve=True),
-        "env_steps_per_s_no_camera": n * c.steps / t_sim,
-        "env_steps_per_s_with_camera": n * c.steps / t_cam,
-        "capture_ms_per_step": 1000 * t_capture / c.steps,
-        "gpu_memory_mib": {"after_task": mem_task, "end": mem_end},
-        "bytes_per_env_step": per_step,
-        "rgb_bytes_per_frame": sizes,
-        "colored_bodies": groups,
-    }
-    run.log(f"no camera {metrics['env_steps_per_s_no_camera']:.0f} env-steps/s; with camera "
-            f"{metrics['env_steps_per_s_with_camera']:.0f} ({metrics['capture_ms_per_step']:.1f} ms per capture); "
-            f"GPU {mem_end:.0f} MiB; RGB per frame {sizes}; per step {per_step}")
+    if with_camera:
+        frames, t_capture = [], 0.0
+        t0 = time.time()
+        for k in range(c.steps):
+            obs = task.step(driver.act(obs))[0]["obs"]
+            t1 = time.time()
+            rgb = rig.capture()
+            torch.cuda.synchronize()
+            t_capture += time.time() - t1
+            if k % max(1, c.steps // c.sample_frames) == 0 and len(frames) < c.sample_frames:
+                frames.append(rgb[: min(8, n)].cpu().numpy())
+        t_cam = time.time() - t0
+        sample = np.concatenate(frames)  # (sample_frames * up to 8, H, W, 3)
+        save_preview(run.artifact("figures/preview.png"), sample[:: max(1, len(sample) // 32)][:32])
+        np.save(run.artifact("figures/sample_frames.npy"), sample[:8])
+        per_step["rgb"] = cam.width * cam.height * 3
+        metrics.update({
+            "camera": OmegaConf.to_container(cam, resolve=True),
+            "env_steps_per_s_steps_and_capture": n * c.steps / t_cam,
+            "capture_ms_per_step": 1000 * t_capture / c.steps,
+            "rgb_bytes_per_frame": compressed_sizes(sample),
+            "colored_bodies": groups,
+        })
+    metrics["gpu_memory_mib"] = {"after_task": mem_task, "end": gpu_memory_mib()}
+    metrics["bytes_per_env_step"] = per_step
+    run.log(f"metrics: {metrics}")
     run.write_inputs({"driver": driver_inputs(cfg.driver)})
-    run.write_metrics(metrics, variant=f"{cfg.task.name}-n{n}")
+    run.write_metrics(metrics, variant=f"{cfg.task.name}-n{n}-{'camera' if with_camera else 'nocamera'}")
 
 
 if __name__ == "__main__":

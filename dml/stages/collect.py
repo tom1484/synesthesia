@@ -23,7 +23,7 @@ from omegaconf import OmegaConf
 from dml.data.shards import MANIFEST, ShardReader, ShardWriter, manifest_digest
 from dml.data.splits import object_split, split_rule, write_splits
 from dml.paths import dataset_dir, policy_checkpoint
-from dml.sim.cameras import RgbRig, apply_fixed_colors, policy_camera_poses
+from dml.sim.cameras import apply_fixed_colors, make_rig, policy_camera_poses, policy_rgb_overrides
 from dml.sim.driver import PolicyDriver, driver_inputs
 from dml.sim.env import compose_upstream, make_task
 from dml.sim.record import record_images, record_paired
@@ -72,9 +72,9 @@ def collect(run: Run) -> None:
     upstream = compose_upstream(list(cfg.task.upstream) + list(policy_cfg.get("upstream", [])) + [
         f"task.env.numEnvs={c.num_envs}", f"seed={cfg.seed}", "headless=True",
         "++task.enableCameraSensors=True",  # keeps the graphics device; see dml.sim.cameras
-    ] + object_subset_override(c.objects, list(cfg.splits.heldout)))
+    ] + object_subset_override(c.objects, list(cfg.splits.heldout)) + policy_rgb_overrides(cfg.cameras))
     task = make_task(upstream)
-    rig = RgbRig(task, cfg.cameras.width, cfg.cameras.height, cfg.cameras.fov)
+    rig = make_rig(task, cfg.cameras)
     groups = apply_fixed_colors(task, OmegaConf.to_container(cfg.colors, resolve=True))
     run.log(f"{task.num_envs} envs, objects {list(task.used_training_objects)}; colored bodies {groups}")
 

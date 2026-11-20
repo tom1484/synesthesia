@@ -55,6 +55,7 @@ env:
   hideObjectRot: False  # dml: zero the object's quaternion in the actor's observation
   objectSubset: []  # dml: object names each env may get (empty: the whole set, as upstream)
   objectAssign: random  # dml: random (upstream's draw) or cycle (env i gets the (i mod n)-th)
+  policyRgb: {width: 0, height: 0, fov: 69.4}  # dml: width > 0 adds the RGB policy camera next to the depth camera
 
   force_debug: False
   numTestEnvs: 16

@@ -601,6 +601,18 @@ class VecTask(Env):
             self.norm_pc_tensor = to_torch(norm_pc, device=self.device)
 
         cam_convention_quat = gymapi.Quat.from_euler_zyx(np.radians(90), -np.radians(90), 0).inverse()
+        # dml: env.policyRgb {width, height, fov} > 0 adds the RGB policy camera (knowledge/decisions/0010)
+        # at the depth camera's exact pose (before the calibration noise below), in the same per-env loop.
+        # Isaac Gym finds a camera's image tensor by a global index that assumes each env's cameras were
+        # created together, so a camera added after every env's depth camera reads the wrong image.
+        policy_rgb = None
+        self.policy_rgb_handles, self.policy_rgb_images = [], []
+        prgb = self.cfg["env"].get("policyRgb") or {}
+        if prgb.get("width", 0) > 0:
+            policy_rgb = gymapi.CameraProperties()
+            policy_rgb.width, policy_rgb.height = int(prgb["width"]), int(prgb["height"])
+            policy_rgb.horizontal_fov = float(prgb["fov"])
+            policy_rgb.enable_tensors = True
         for env_id in range(len(self.envs)):
             camera_handle = self.gym.create_camera_sensor(self.envs[env_id], camera_props)
             if self.obs_type == "full_stack_baoding" or self.obs_type == "partial_stack_baoding":
@@ -612,6 +624,12 @@ class VecTask(Env):
 
             self.gym.set_camera_transform(camera_handle, self.envs[env_id],
                                           gymapi.Transform(cam_pos, cam_quat))  
+            if policy_rgb is not None:  # dml: see policyRgb below
+                rgb_handle = self.gym.create_camera_sensor(self.envs[env_id], policy_rgb)
+                self.gym.set_camera_transform(rgb_handle, self.envs[env_id], gymapi.Transform(cam_pos, cam_quat))
+                self.policy_rgb_handles.append(rgb_handle)
+                self.policy_rgb_images.append(gymtorch.wrap_tensor(self.gym.get_camera_image_gpu_tensor(
+                    self.sim, self.envs[env_id], rgb_handle, gymapi.IMAGE_COLOR)))
             ext_quat = cam_quat * cam_convention_quat
             # let's add some noise to camera position...
             cam_pos.x = cam_pos.x + 0.01 * np.random.normal()
@@ -1061,6 +1079,8 @@ class VecTask(Env):
                 #               {'stiffness': {'range': [0.75, 1.5], 'operation': 'scaling', 'distribution': 'loguniform'}
                 for prop_name, prop_attrs in actor_properties.items():
                     if prop_name == 'color':
+                        if not prop_attrs:  # dml: honor `color: False` (upstream repainted on any value)
+                            continue
                         num_bodies = self.gym.get_actor_rigid_body_count(
                             env, handle)
                         for n in range(num_bodies):

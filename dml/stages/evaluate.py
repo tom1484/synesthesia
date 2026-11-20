@@ -50,10 +50,10 @@ def evaluate(run: Run) -> None:
         driver = DepthPolicy(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
     elif kind == "rgb":
         from omegaconf import OmegaConf
-        from dml.sim.cameras import RgbRig, apply_fixed_colors, policy_camera_poses
+        from dml.sim.cameras import apply_fixed_colors, make_rig, policy_camera_poses
         from dml.sim.driver import RGBDriver
         cam = cfg.cameras
-        rig = RgbRig(task, cam.width, cam.height, cam.fov)
+        rig = make_rig(task, cam)
         rig.set_transforms(*policy_camera_poses(task.num_envs, cam.shift_m, cam.turn_deg,
                                                 np.random.default_rng(cam.shift_seed)))
         apply_fixed_colors(task, OmegaConf.to_container(cfg.colors, resolve=True))

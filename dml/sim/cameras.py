@@ -16,6 +16,21 @@ from isaacgym import gymapi, gymtorch
 import torch
 
 
+def policy_rgb_overrides(cam: Any) -> list:
+    """Upstream overrides that create the policy camera inside upstream's camera loop (pc mode)."""
+    return [f"task.env.policyRgb.width={cam.width}", f"task.env.policyRgb.height={cam.height}",
+            f"task.env.policyRgb.fov={cam.fov}"]
+
+
+def make_rig(task: Any, cam: Any) -> "RgbRig":
+    """The policy-camera rig for `task`: upstream's own (adopted) when upstream has cameras, else new."""
+    if getattr(task, "policy_rgb_handles", None):
+        return RgbRig.adopt(task)
+    if not task.cfg["env"]["legacy_obs"]:
+        raise RuntimeError("upstream has cameras (legacy_obs=False): add policy_rgb_overrides(cameras)")
+    return RgbRig(task, cam.width, cam.height, cam.fov)
+
+
 class RgbRig:
     """One RGB camera per environment."""
 
@@ -37,6 +52,23 @@ class RgbRig:
             self.handles.append(handle)
             self.images.append(gymtorch.wrap_tensor(tensor))  # (H, W, 4) uint8 RGBA, refreshed on render
 
+    @classmethod
+    def adopt(cls, task: Any) -> "RgbRig":
+        """The policy cameras upstream created next to its depth cameras (task.env.policyRgb, a `# dml:`
+        patch in vec_task.create_camera). Needed whenever upstream has cameras (legacy_obs=False): Isaac
+        Gym looks images up by a global camera index that assumes each env's cameras were created
+        together, so cameras added afterwards read other cameras' images. Upstream renders every camera
+        after each step, so capture() only reads the images."""
+        rig = cls.__new__(cls)
+        rig.task, rig.gym, rig.sim = task, task.gym, task.sim
+        rig.handles, rig.images = list(task.policy_rgb_handles), list(task.policy_rgb_images)
+        if not rig.handles:
+            raise RuntimeError("the task has no policy cameras; set task.env.policyRgb.width/height")
+        prgb = task.cfg["env"]["policyRgb"]
+        rig.width, rig.height, rig.fov = int(prgb["width"]), int(prgb["height"]), float(prgb["fov"])
+        rig.rendered_by_task = True
+        return rig
+
     def _envs(self, env_ids):
         ids = range(len(self.handles)) if env_ids is None else env_ids
         return [(self.task.envs[i], self.handles[i]) for i in ids]
@@ -55,9 +87,11 @@ class RgbRig:
 
     def capture(self) -> torch.Tensor:
         """Render every camera; returns uint8 (num_envs, H, W, 3) on the sim device."""
-        # Same sequence as upstream's VecTask.fetch_camera_observations.
-        self.gym.step_graphics(self.sim)
-        self.gym.render_all_camera_sensors(self.sim)
+        # Same sequence as upstream's VecTask.fetch_camera_observations, which already rendered the
+        # adopted cameras at the end of the last step.
+        if not getattr(self, "rendered_by_task", False):
+            self.gym.step_graphics(self.sim)
+            self.gym.render_all_camera_sensors(self.sim)
         self.gym.start_access_image_tensors(self.sim)
         rgb = torch.stack([image[..., :3] for image in self.images])  # copies before access ends
         self.gym.end_access_image_tensors(self.sim)
@@ -153,9 +187,9 @@ def apply_fixed_colors(task: Any, colors: Dict[str, Sequence[float]]) -> Dict[st
     vec = {g: gymapi.Vec3(*map(float, c)) for g, c in colors.items()}
     for env, hand, obj in zip(task.envs, task.arm_hands, task.objects):
         for k, g in enumerate(groups):
-            gym.set_rigid_body_color(env, hand, k, gymapi.MESH_VISUAL, vec[g])
+            gym.set_rigid_body_color(env, hand, k, gymapi.MESH_VISUAL_AND_COLLISION, vec[g])
         for k in range(gym.get_actor_rigid_body_count(env, obj)):
-            gym.set_rigid_body_color(env, obj, k, gymapi.MESH_VISUAL, vec["object"])
+            gym.set_rigid_body_color(env, obj, k, gymapi.MESH_VISUAL_AND_COLLISION, vec["object"])
     counts: Dict[str, int] = {}
     for g in groups:
         counts[g] = counts.get(g, 0) + 1

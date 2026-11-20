@@ -44,6 +44,7 @@ colors:
 
 camera_cost:         # dml.stages.camera_cost: recording speed and size with the policy camera
   num_envs: 64
+  with_camera: true  # false: no policy camera at all (the baseline in point-cloud mode)
   warmup: 20         # steps before timing
   steps: 100         # steps timed without rendering, then the same number rendering every step
   sample_frames: 16  # frames kept for the compression estimate and the preview
