@@ -10,11 +10,14 @@ from typing import Any
 
 
 def load_teacher(kind: str, model_id: str, device: Any) -> Any:
-    """Build a teacher by kind ("dinov2", "clip")."""
+    """Build a teacher by kind ("dinov2", "clip", "depth-anything-v2")."""
     if kind == "dinov2":
         from dml.teachers.dinov2 import DINOv2
         return DINOv2(model_id, device)
     if kind == "clip":
         from dml.teachers.clip import CLIP
         return CLIP(model_id, device)
+    if kind == "depth-anything-v2":
+        from dml.teachers.depth_anything import DepthAnythingV2
+        return DepthAnythingV2(model_id, device)
     raise ValueError(f"unknown teacher kind {kind!r}")

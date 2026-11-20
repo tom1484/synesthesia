@@ -1,0 +1,9 @@
+# enc-dino-da's teachers (Paper Plan 2.3): DINOv2 large (16 x 16 x 1024) and Depth Anything V2 large,
+# its depth head's last 32-channel features averaged over each patch (16 x 16 x 32;
+# dml/teachers/depth_anything.py).
+dinov2-l14:
+  kind: dinov2
+  model_id: facebook/dinov2-large
+depth-anything-v2-l:
+  kind: depth-anything-v2
+  model_id: depth-anything/Depth-Anything-V2-Large-hf

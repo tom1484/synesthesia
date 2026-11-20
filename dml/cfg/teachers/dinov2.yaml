@@ -1,0 +1,4 @@
+# enc-dino's teacher (Paper Plan 2.3): DINOv2 large, last hidden state, 16 x 16 x 1024.
+dinov2-l14:
+  kind: dinov2
+  model_id: facebook/dinov2-large
