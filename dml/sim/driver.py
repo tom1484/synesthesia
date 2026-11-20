@@ -52,3 +52,29 @@ class PolicyDriver:
             obs = obs["obs"]
         res = self.model({"is_train": False, "prev_actions": None, "obs": obs, "rnn_states": None})
         return torch.clamp(res["actions"] if self.stochastic else res["mus"], -1.0, 1.0)
+
+
+class RGBDriver:
+    """Run an RGB-and-touch policy (a dml.stages.train_policy checkpoint) in the task: each step renders
+    the policy camera (`rig`, placed and colored by the caller) and reads the student observation, which
+    the task provides when task.env.is_distillation=True."""
+
+    def __init__(self, task: Any, rig: Any, checkpoint: Path):
+        from types import SimpleNamespace
+        from dml.policies.rgb import RGBPolicy
+        state = torch.load(str(checkpoint), map_location="cpu")
+        p = SimpleNamespace(**state["policy"])
+        self.model = RGBPolicy(state["obs_dim"], state["num_actions"], arch=p.arch, image_size=p.image_size,
+                               patch_size=p.patch_size, token_dim=p.token_dim, fusion_hidden=p.fusion_hidden,
+                               action_units=tuple(p.action_units))
+        self.model.load_state_dict(state["model"])
+        self.model.to(task.rl_device).eval()
+        self.rig = rig
+        self.last_fused = None
+
+    @torch.no_grad()
+    def act(self, obs) -> torch.Tensor:
+        rgb = self.rig.capture()
+        out = self.model(rgb, obs["student_obs"])
+        self.last_fused = out["fused"]
+        return torch.clamp(out["mu"], -1.0, 1.0)

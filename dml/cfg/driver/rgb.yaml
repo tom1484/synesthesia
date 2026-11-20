@@ -1,0 +1,8 @@
+# An RGB-and-touch policy (dml.stages.train_policy) to evaluate: set `run` to its training run (or `name`
+# to a promoted model) on the command line, e.g. driver=rgb driver.run=<RUN_ID>. Use cameras=policy.
+kind: rgb
+name: rgb-policy
+run: null
+checkpoint: best.pth
+stochastic: false
+upstream: []

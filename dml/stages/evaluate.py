@@ -22,6 +22,8 @@ import dml.sim  # noqa: F401  (Isaac Gym before torch)
 
 import json
 
+import numpy as np
+
 import torch
 
 from dml.evaluation import quat_about, rotate_observed_quat, summarize, wrap_observed_quat
@@ -34,10 +36,32 @@ from dml.stages._main import Run, main
 
 def evaluate(run: Run) -> None:
     cfg, e = run.cfg, run.cfg.evaluate
+    kind = cfg.driver.get("kind", "rl_games")
+    extra = []
+    if kind == "rgb":  # the student observation, and a graphics device for the policy camera
+        extra = ["task.env.is_distillation=True", "++task.enableCameraSensors=True"]
     upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
-        f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + list(e.overrides))
+        f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + extra + list(e.overrides))
     task = make_task(upstream)
-    driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver),stochastic=e.stochastic)
+    if kind == "rl_games":
+        driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
+    elif kind == "depth":  # needs the point-cloud inputs: task=axis_x_pc
+        from dml.sim.depth_policy import DepthPolicy
+        driver = DepthPolicy(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
+    elif kind == "rgb":
+        from omegaconf import OmegaConf
+        from dml.sim.cameras import RgbRig, apply_fixed_colors, policy_camera_poses
+        from dml.sim.driver import RGBDriver
+        cam = cfg.cameras
+        rig = RgbRig(task, cam.width, cam.height, cam.fov)
+        rig.set_transforms(*policy_camera_poses(task.num_envs, cam.shift_m, cam.turn_deg,
+                                                np.random.default_rng(cam.shift_seed)))
+        apply_fixed_colors(task, OmegaConf.to_container(cfg.colors, resolve=True))
+        driver = RGBDriver(task, rig, policy_checkpoint(cfg.driver))
+        run.log(f"policy camera {cam.width}x{cam.height}, fov {cam.fov}, shift {cam.shift_m} m, "
+                f"turn {cam.turn_deg} deg")
+    else:
+        raise ValueError(f"driver.kind {kind!r}")
     run.log(f"{task.num_envs} episodes of up to {task.max_episode_length} steps, "
             f"{'sampled' if e.stochastic else 'mean'} actions; objects {list(task.used_training_objects)}")
 
@@ -65,7 +89,10 @@ def evaluate(run: Run) -> None:
     run.log(f"CRR {m['crr']['mean']:.1f} ± {m['crr']['std']:.1f}, TTF {m['ttf_s']['mean']:.1f} ± "
             f"{m['ttf_s']['std']:.1f} s, ended by {m['ended_by']}, unexplained {m['ended_unexplained']}")
     run.write_inputs({"policy": driver_inputs(cfg.driver)})
-    variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides)
+    cam_variant = []
+    if kind == "rgb" and (cfg.cameras.shift_m or cfg.cameras.turn_deg):
+        cam_variant = [f"shift={cfg.cameras.shift_m}m", f"turn={cfg.cameras.turn_deg}deg"]
+    variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides) + cam_variant
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
                        + (["obs_quat_wrap"] if e.obs_quat_wrap else []))
     run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split="all-objects")

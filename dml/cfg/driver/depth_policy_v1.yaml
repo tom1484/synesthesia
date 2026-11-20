@@ -1,0 +1,7 @@
+# The depth-and-touch policy as the evaluated policy (kind depth; needs task=axis_x_pc). Same model as
+# dml/cfg/depth/depth_policy_v1.yaml, which collect uses to drive paired-data.
+kind: depth
+name: depth-policy-v1
+checkpoint: model.pth
+stochastic: false
+upstream: []
