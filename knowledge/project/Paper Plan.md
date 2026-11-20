@@ -58,8 +58,8 @@ camera shifts and encoder size.]**
 - Trained by reinforcement learning (PPO) with exact object pose and contact information, which only a
   simulator provides. It is not a compared method: it only demonstrates the task for the depth policy.
 - Fix before use: our first expert fails after about two turns, because the orientation input
-  returns to its start value then. It is retrained so that episodes start from varied orientations, or
-  with an orientation input that doesn't repeat ([[experiments/Expert]]).
+  returns to its start value then. As in Robot Synesthesia's teacher input list, the retrained expert
+  does not see the object's orientation ([[decisions/0012 Expert does not see the object's orientation]]).
 
 ### 2.3 Depth-and-touch policy (the reference)
 

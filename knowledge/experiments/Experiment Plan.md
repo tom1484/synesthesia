@@ -21,8 +21,8 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | # | Step | Produces | Needs | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
-| 2 | Retrain the expert | `expert-v2` | 1 | fix chosen; full run next |
-| 3 | Measure the RGB camera's cost | recording speed and size | — | not started |
+| 2 | Retrain the expert | `expert-v2` | 1 | training (run `20261120-082510-train_expert-v2_s0`) |
+| 3 | Measure the RGB camera's cost | recording speed and size | — | measured; point-cloud mode too slow, vectorizing |
 | 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
 | 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | not started |
@@ -97,6 +97,18 @@ finishes.**
 - **Expected:** rendering, and upstream's per-environment point-cloud loop, slow recording well below
   training speed. The numbers decide the dataset sizes and the number of environments.
 - **Can run with `expert-v1` driving,** since it only measures speed.
+- **Result (2026-11-20, `dml.stages.camera_cost`, RTX 3090 with i7-12700KF; env-steps/s):**
+
+  | Mode | Envs | Steps only | Capturing every step |
+  | --- | --- | --- | --- |
+  | point clouds on (`task=axis_x_pc`) | 64 | 134 | 135 |
+  | point clouds on | 256 | 175 (no camera); 160 | 159 |
+  | no point clouds (`task=axis_x`) | 256 | 1,957 | 930 |
+  | no point clouds | 1,024 | 5,866 (5,901 no camera) | 1,184 |
+
+  - RGB is 150 KB raw per frame, about 23 KB with zlib, 20 KB as JPEG q95.
+  - The point cloud is 19.4 KB in float32.
+  - Upstream's per-env point-cloud loop is the bottleneck; it is being vectorized before steps 4 and 8.
 
 ### 4. Record the expert's demonstrations (`expert-demos`)
 

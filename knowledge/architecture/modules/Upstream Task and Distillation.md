@@ -131,5 +131,14 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
   `pspc`); the critic's states keep it. Matches the paper's teacher input; the candidate fix for
   `expert-v1`'s two-turn failure ([[experiments/Expert]]).
 
-Planned: the RGB policy camera with fixed colors, and object selection
-([[plans/Experiment Code Layout]], principle 1).
+- `isaacgymenvs/tasks/allegro_arm_morb_axis.py`: `task.env.objectSubset` (object names each env may get)
+  and `task.env.objectAssign` (`random`, upstream's draw, or `cycle`); unset keeps upstream.
+- `isaacgymenvs/tasks/base/vec_task.py` `create_camera`: `task.env.policyRgb` {width, height, fov} creates
+  the RGB policy camera next to each env's depth camera at its exact pose (before the calibration
+  noise). Isaac Gym finds image tensors by a global camera index that assumes each env's cameras were
+  created together, so cameras added after upstream's read other envs' images.
+- `isaacgymenvs/tasks/base/vec_task.py` `apply_randomizations`: honors `color: False`. Upstream repainted
+  every hand body with random colors whenever a `color` key existed, the source of the random link
+  colors ([[decisions/0010 RGB camera at the depth camera's pose]]).
+
+Planned: a vectorized `fetch_imagined_pointcloud` ([[project/Current State]]).

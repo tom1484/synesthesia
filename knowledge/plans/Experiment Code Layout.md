@@ -7,7 +7,10 @@ Status: **skeleton implemented** (2026-10-29). Built and run so far:
 - the ViT student with Theia translators, and `train_encoder`;
 - CPU tests.
 
-Built since: `evaluate` (2026-11-03). Policies, probes and the report are still stubs. The code is the
+Built since: `evaluate` (2026-11-03); on 2026-11-20 the policy camera and colors, `camera_cost`, paired
+data, the depth-policy loader, the RGB policy and `train_policy`, `probe`, Depth Anything, and the upstream
+wrappers (`dml/wrappers/`). Only the camera has run on a GPU so far ([[project/Current State]]). The report
+is still a stub. The code is the
 authority on details; this note keeps the conventions. Revised on 2026-11-19 for [[project/Paper Plan]]
 ([[decisions/0009 Plan follows the paper plan]]). Rationale and rejected alternatives:
 [[decisions/0001 Experiment code organization]]. Steps and names: [[experiments/Experiment Plan]].
@@ -64,22 +67,24 @@ synesthesia/
 │   ├── sim/                     ONLY isaacgym-dependent code
 │   │   ├── env.py               composes upstream's Hydra config, builds the task       (built)
 │   │   ├── driver.py            runs an rl_games checkpoint (the privileged teacher)    (built)
-│   │   ├── cameras.py           RGB rig added after task creation; random look-at views (built);
-│   │   │                        policy camera at the depth pose, fixed colors, shifts   (later)
+│   │   ├── cameras.py           RGB rigs; random look-at views; policy camera at the depth pose
+│   │   │                        (adopted from upstream's camera loop), fixed colors, shifts (built)
+│   │   ├── depth_policy.py      runs the depth policy, reads its 3D summary              (built)
 │   │   ├── record.py            pretraining-image recorder                              (built)
 │   │   └── evaluate.py          the paper's protocol -> metrics + episodes.jsonl        (built)
 │   ├── teachers/                frozen teachers; feature-extraction environment only
 │   │   ├── base.py              same 224x224 input for every teacher, own mean/std only (built)
 │   │   ├── dinov2.py, clip.py                                                           (built)
-│   │   └── depth_anything.py                                                            (later)
+│   │   └── depth_anything.py    head features pooled to the patch grid                   (built)
 │   ├── encoders/
 │   │   ├── vit.py               ViT-Tiny/Small, HF-ViT architecture and init, uint8 in  (built)
 │   │   ├── translators.py       Theia light-conv heads                                  (built)
 │   │   ├── student.py           encoder + translators (Theia's RobotVisionFM)           (built)
-│   │   └── (later)              patch features -> 256-d compression
-│   ├── policies/                depth_ref.py (depth-policy actions + 3D summary), rgb.py (later)
-│   ├── losses/distill.py        Theia cos/smooth-L1 loss (built); BC and 3D-summary losses (later)
-│   ├── probes/                  held-out geometry probes (later)
+│   │   └── (policies/rgb.py)    patch features -> 256-d compression                      (built)
+│   ├── policies/rgb.py          the RGB-and-touch policy                                (built)
+│   ├── losses/                  distill.py (Theia) and policy.py (BC, 3D summary)        (built)
+│   ├── probes/linear.py         ridge probes and summary agreement                       (built)
+│   ├── wrappers/                upstream collection and BC with outputs redirected       (built)
 │   ├── stages/                  one entry point per stage (table below); _main.py composes the config
 │   ├── report/                  metrics.json -> tables and figures (later)
 │   └── cfg/

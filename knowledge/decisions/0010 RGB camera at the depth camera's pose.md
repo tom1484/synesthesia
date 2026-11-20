@@ -29,11 +29,24 @@ Date: 2026-11-19. Status: accepted (the user's choice). Resolves most of the cam
 - **No real-robot experiment is planned,** so color randomization for sim-to-real transfer buys
   nothing. Random link colors would only add variation that the depth policy never sees.
 
-## Open details
+## Settled details (2026-11-20)
 
-- **Field of view:** the depth camera's image is 4:3, the RGB image square. Settle whether the RGB
-  camera keeps its horizontal field of view or the area it covers, when the camera is implemented.
-- **The exact colors,** chosen when the camera is implemented and recorded in its config.
+- **Field of view:** the depth camera's horizontal 69.4° is kept. The square image covers the depth
+  camera's whole view plus a band above and below (`dml/cfg/cameras/policy.yaml`).
+- **Colors** (`colors:` in `dml/cfg/config.yaml`): arm white-gray, Allegro links black, fingertips white,
+  touch pads dark gray, every object orange (one color for all shapes, so color says nothing about which
+  shape is held).
+- **Where the camera is created:** with point clouds on (`legacy_obs=False`) upstream creates its depth
+  cameras, and Isaac Gym finds image tensors by a global camera index that assumes each env's cameras
+  were created together. The policy camera is therefore created inside upstream's camera loop
+  (`task.env.policyRgb`, a `# dml:` patch in `vec_task.create_camera`). In legacy mode `dml.sim.cameras`
+  creates it.
+- **The random link colors** came from an upstream bug: `apply_randomizations` repainted the hand on any
+  `color` key, even `color: False`. Patched (`# dml:`) to honor `False`; colors don't affect physics or
+  the depth point cloud.
+- **Pretraining images** use the same 69.4° for their random viewpoints (one rig, one field of view),
+  with the pilot's radius scaled by 0.75 so the hand fills about as much of the frame
+  (`dml/cfg/cameras/pretrain_mixed.yaml`).
 
 ## Consequences
 

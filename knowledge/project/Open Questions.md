@@ -5,18 +5,27 @@ Link evidence rather than copying it here.
 
 ## Active
 
-### RGB camera details and recording cost (step 3)
+### How fast can point-cloud mode record? (steps 4, 5, 8)
 
-- **Why it matters:** recording speed and bytes per step set the size of `pretrain-images` and
-  `paired-data`. 224 × 224 RGB is about 150 KB per image uncompressed, and an instance disk holds 60 GB.
-- **Settled:** 224 × 224 at the depth camera's pose, with fixed realistic colors
-  ([[decisions/0010 RGB camera at the depth camera's pose]]).
-- **Open:**
-  - the field of view (the depth image is 4:3, the RGB image square);
-  - the exact colors;
-  - speed with the camera and the point clouds both on (upstream builds hand and touch points in a
-    per-environment Python loop);
-  - the shard format and compression.
+- **Why it matters:** `expert-demos`, `paired-data` and the depth policy's evaluation all need the
+  depth policy's 808-point cloud. Recording speed sets the dataset sizes and days of GPU time.
+- **Evidence** (`20261120-09*-cost_camera_*`, RTX 3090 with i7-12700KF):
+  - 175 env-steps/s at 256 envs, 134 at 64. The RGB camera adds about 10% (159).
+  - Without point clouds, 1,957 at 256 envs and 5,866 at 1,024.
+  - The paper's 5.12 M demonstrations would take about 8 h.
+  - Cause: upstream's per-env Open3D loop in `fetch_imagined_pointcloud`.
+- **Planned:** vectorize it on the GPU (Current State has the spec), check it statistically against
+  upstream, re-measure.
+- **Storage:**
+  - upstream `.pt` files are about 20 KB per transition (float32 points), so 5.12 M is about 100 GB;
+  - RGB is about 23 KB per frame with zlib, 150 KB raw;
+  - downloads from GCS to Vast cost about $0.12/GB, so record and train on one machine.
+
+### When should `expert-v2` stop? (step 2)
+
+- Training reward has been about 900–1,000 since epoch ~3,700 of 20,100 (`expert-v1` ended at 205).
+- **What would resolve it:** paper-protocol evaluations of a few checkpoints (turns, CRR, survival). The
+  user decides on an early stop.
 
 ### Does upstream's BC trainer give a good enough depth policy? (step 5)
 
@@ -30,15 +39,6 @@ Link evidence rather than copying it here.
 - **What would resolve it:** train it, evaluate it with `dml.stages.evaluate`, and compare it with
   the expert.
 
-### The RGB policy's compression and fusion layers (step 9)
-
-- **Why it matters:** the paper plan fixes the sizes (patch features → 256; fusion → 256), not the
-  layers. They are the same in every condition, but they have to be chosen before the first run.
-- **Open:**
-  - how the patch features become 256 numbers (pooling then a linear layer, or attention pooling);
-  - the fusion module's layers;
-  - whether these stay trainable when the encoder is frozen (planned: yes, only the encoder is frozen).
-
 ### The 3D-summary loss weight (step 9)
 
 - **Why it matters:** too small and `act-3d` equals `act`; too large and it can hurt the actions.
@@ -49,8 +49,13 @@ Link evidence rather than copying it here.
 
 ## Resolved
 
+- **RGB camera field of view and colors:** [[decisions/0010 RGB camera at the depth camera's pose]],
+  settled details (2026-11-20).
+- **RGB policy compression and fusion layers:** [[decisions/0013 RGB policy layers and the 3D-summary loss]]
+  (2026-11-20).
 - **How to stop the expert failing after two turns:** hide the object's quaternion from the actor
-  (`task.env.hideObjectRot=True`), as in the paper's teacher input. 4.66 turns per episode after
+  (`task.env.hideObjectRot=True`), as in the paper's teacher input
+  ([[decisions/0012 Expert does not see the object's orientation]]). 4.66 turns per episode after
   1,300 epochs against `expert-v1`'s 0.96 ([[experiments/Expert]], Fix test, 2026-11-20).
 - **Can expert training run faster for the same money?** Not by more environments or CPU: the GPU's
   physics is the limit. A 4090 is 1.25 times faster for 1.4 times the cost of a good 3090; step 2
