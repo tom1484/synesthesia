@@ -39,8 +39,12 @@ Appendix A; old letter labels map to them in [[decisions/0009 Plan follows the p
   - **Mid-flight:** point-cloud mode runs only 175 env-steps/s at 256 envs (upstream's per-env
     Open3D loop in `vec_task.fetch_imagined_pointcloud`). Next: vectorize it on the GPU (sample each
     link's mesh in its own frame, then apply the link pose; same distribution) before recording
-    expert-demos or paired-data. Cost queue `cost` on `work` was still running; results in GCS
-    (`*cost_camera*`). First numbers: RGB about 23 KB/frame with zlib, capture 1.4 ms/step.
+    expert-demos or paired-data.
+  - **Camera cost** (`20261120-09*-cost_camera_*`, RTX 3090, i7-12700KF; env-steps/s):
+    point-cloud mode 175 at 256 envs without the RGB camera, 159 with it, 134 at 64 envs;
+    legacy mode (no point clouds) 1,957 at 256 envs and 5,866 at 1,024 without capture, 930 and
+    1,184 capturing every step. RGB about 23 KB per frame with zlib (150 KB raw).
+  - `work` sat idle from 09:24 to 17:07 (queue run without `--stop-instance`, about $2.40); stopped.
   - GCS downloads to Vast cost about $0.12/GB: record and train on the same machine.
 - **Step 2 fix test** (2026-11-20, [[experiments/Expert]], Fix test): hiding the object's
   quaternion from the expert, as the paper's input list does, removes the two-turn wall: 4.66 turns
