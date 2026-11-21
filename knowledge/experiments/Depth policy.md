@@ -1,0 +1,25 @@
+# Depth policy
+
+Step 5 of [[experiments/Experiment Plan]]: the depth-and-touch PointNet policy (`depth-policy`), trained by
+upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_depth_policy.sh`) on
+`expert-demos-v1` (5.12 M transitions of `expert-v2`, [[decisions/0016 Compact demonstration files]]).
+
+## Run `20261121-065727-train_depth-policy-v1_s0` (2026-11-21)
+
+- `w4090` (RTX 4090, Ryzen 5 5500), queue `bc-v1`, capped at 5,000 iterations (user's choice; early stop
+  on plateau). Each iteration: 4 random files (204,800 transitions), one pass of 128 minibatches of
+  1,600; 7.7 s (load 3.1 s, train 4.2 s).
+- Checkpoints evaluated as they appear by `dml/wrappers/eval_depth_ckpts.sh` (queue `evalwatch-v1`):
+  paper protocol, 500 episodes over all 16 shapes (`objectAssign` random, as for the expert), mean
+  actions, seed 0. "Held-out" is the `c-pilot` split's four shapes; BC never saw them.
+
+| Iteration | Run | CRR | TTF (s) | Turns (held-out / training shapes) | Max turns | Full 50 s | Tilt / drift / fall |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 500 | `20261121-080216-eval_depth_train_depth-policy-v1_s0_it500` | 609.0 ± 509.5 | 27.8 ± 19.7 | 5.64 (5.10 / 5.82) | 12.5 | 37% | 45% / 6% / 15% |
+
+(`expert-v2`, the teacher, same protocol: CRR 1112.4, TTF 44.8 s, 10.17 turns (9.23 / 10.47), 85% full,
+14% / 2% / 0%; [[experiments/Expert]].)
+
+- **Iteration 500:** 55% of the expert's reward and 55% of its turns. Shapes differ widely: the regular
+  blocks (obj1, obj3, obj5, obj7) reach CRR 900–1,130, the cylinders and obj4, obj14, obj16 80–380.
+  The object falls in 15% of episodes, against none for the expert.
