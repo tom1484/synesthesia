@@ -430,6 +430,7 @@ class DistillWarmUpTrainer:
     def update(self, it):
         mean_bc_loss = 0
 
+        t_start = time.time()  # dml: phase timings, printed at the end
         batch = self.mini_batch_generator(self.num_mini_batches)
         teacher_obs_storage, teacher_actions_storage, teacher_sigmas_storage, teacher_pointcloud_storage = [], [], [], []
         # dml: only demonstration files (a dataset directory also holds MANIFEST.json; a crashed write a .tmp)
@@ -440,15 +441,17 @@ class DistillWarmUpTrainer:
             print(load_dir)
             # dml: reads upstream's tuple files and the compact format (compact_demos.py) alike
             teacher_obs_tmp, teacher_actions_tmp, teacher_sigmas_tmp, teacher_pointcloud_tmp = load_demos(load_dir)
-            teacher_obs_storage.extend(teacher_obs_tmp.cpu())
-            teacher_actions_storage.extend(teacher_actions_tmp.cpu())
-            teacher_sigmas_storage.extend(teacher_sigmas_tmp.cpu())
-            teacher_pointcloud_storage.extend(teacher_pointcloud_tmp.cpu())
+            # dml: whole tensors, concatenated once below, instead of extend() row by row and stack()
+            teacher_obs_storage.append(teacher_obs_tmp.cpu())
+            teacher_actions_storage.append(teacher_actions_tmp.cpu())
+            teacher_sigmas_storage.append(teacher_sigmas_tmp.cpu())
+            teacher_pointcloud_storage.append(teacher_pointcloud_tmp.cpu())
 
-        teacher_obs_storage = torch.stack(teacher_obs_storage, dim=0)
-        teacher_actions_storage = torch.stack(teacher_actions_storage, dim=0)
-        teacher_sigmas_storage = torch.stack(teacher_sigmas_storage, dim=0)
-        teacher_pointcloud_storage = torch.stack(teacher_pointcloud_storage, dim=0)
+        teacher_obs_storage = torch.cat(teacher_obs_storage, dim=0)
+        teacher_actions_storage = torch.cat(teacher_actions_storage, dim=0)
+        teacher_sigmas_storage = torch.cat(teacher_sigmas_storage, dim=0)
+        teacher_pointcloud_storage = torch.cat(teacher_pointcloud_storage, dim=0)
+        t_loaded = time.time()
         
         if self.ablation_mode == "no-tactile":
             teacher_obs_storage = torch.cat([teacher_obs_storage[:, :45], teacher_obs_storage[:, 61:130],
@@ -470,6 +473,10 @@ class DistillWarmUpTrainer:
         for epoch in range(self.num_learning_epochs):
             print("UPDATE START EPOCH", epoch)
             for batch_idx, indices in enumerate(batch):
+                # dml: SequentialSampler batches are consecutive ranges; a slice selects the same rows
+                # without a per-row gather
+                assert indices[-1] - indices[0] + 1 == len(indices)
+                indices = slice(indices[0], indices[-1] + 1)
                 teacher_obs_batch = teacher_obs_storage[indices].to(self.device)
                 teacher_actions_batch = teacher_actions_storage[indices].to(self.device)
                 teacher_sigmas_batch = teacher_sigmas_storage[indices].to(self.device)
@@ -499,6 +506,8 @@ class DistillWarmUpTrainer:
                 mean_bc_loss += bc_loss.item()
         num_updates = self.num_learning_epochs * self.num_mini_batches
         mean_bc_loss /= num_updates
+        torch.cuda.synchronize()
+        print(f"dml timing: load {t_loaded - t_start:.2f} s, train {time.time() - t_loaded:.2f} s")
 
         return mean_bc_loss
     

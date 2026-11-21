@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-21 01:40 UTC
+Updated: 2026-11-21 03:35 UTC
 
 ## Current Objective
 
@@ -16,21 +16,26 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
-- **Step 4, `expert-demos-v1`, recording on `rec`** (5.12 M transitions = 100 files, the paper's size):
-  two workers (`queue demos-v1-w0|w1`, 50 files each, `--stop-instance`) of
-  `dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth expert-demos-v1 <w> 50
-  task.env.hideObjectRot=True`, started 01:28 UTC. A file per worker every 159 s, so done about 03:40
-  UTC; then `rec` stops itself. Files go to `/workspace/datasets/expert-demos-v1/` on `rec` (not GCS).
-  - Compact format, 6.4 KB per transition, 32.7 GB in all
-    ([[decisions/0016 Compact demonstration files]]); written by the version before the
-    per-coordinate padding fix (negligible; see the decision).
-  - Dry runs on `rec`: `20261121-012324-collect_expert-demos-dryrun-compact` (one file) and BC smoke tests
-    `20261121-012505-bc_smoke_compact`, `20261121-013132-bc_smoke_compact_vec` (2 iterations each, same
-    losses 8.4203 → 4.1537).
-- **BC speed is the next problem (step 5):** about 42 s per iteration (4 files, 128 minibatches) before
-  batching the padded-point loop, 28 s after, measured while recording shared the GPU. The wrapper's
-  example of 2,000 iterations would take 15–23 h. Measure on an idle GPU; the rest is probably loading
-  (`extend` of 204,800 single tensors, then `stack`).
+- **Step 4 done: `expert-demos-v1`**, 5,120,000 transitions in 100 compact files (32.7 GB) on `rec` and in
+  GCS (`datasets/expert-demos-v1`, with `MANIFEST.json`); every file decoded and checked
+  ([[experiments/Experiment Plan]], step 4).
+- **Step 5 ready; waiting on the user's choice of BC length.** BC now takes 10.1 s per iteration on
+  `rec`'s idle GPU (2.1 s loading 4 files, 7.8 s for 128 minibatches; run `20261121-032436-bc_timing_v1`),
+  down from 42 s: the padded-point loop is batched, files are concatenated whole, minibatches are slices
+  (all equivalent to upstream). Upstream's default 20,000 iterations would take 56 h ($15); options and
+  costs were put to the user.
+  - What is left of the 7.8 s is probably the 4 GB of float32 per iteration over `rec`'s PCIe ×1 link,
+    plus the PointNet's 1.3 GB activations per layer; sending float16 and decoding on the GPU would cut
+    the transfer.
+- **Dry runs on a GPU, all exit 0** (with the 2-iteration smoke checkpoint
+  `20261121-013132-bc_smoke_compact_vec/model_bc_2.pth`):
+  - `evaluate driver=depth_policy_v1 task=axis_x_pc` (`20261121-032548-eval_depth_dryrun`, 16 episodes,
+    CRR −90.8 as expected of an untrained policy);
+  - `collect collect.kind=paired` (`20261121-032725-collect_paired_dryrun`, 160 images with point clouds
+    in `/workspace/datasets/paired-dryrun` on `rec`; contents not inspected yet).
+- Infra race seen: two `--stop-instance` queues finishing within seconds; the first stopped the instance
+  before the second recorded its exit and last upload (pushed by hand afterwards). Known limitation in
+  infra/GUIDE.md; for parallel workers, use one queue per worker but `--stop-instance` on only the last.
 - **Step 2 done: `expert-v2` = epoch 12,000** of run `20261120-082510-train_expert-v2_s0`, stopped early by
   the user at epoch 12,081 (00:03 UTC 2026-11-21). Promoted to `pretrained/expert-v2/model.pth` (in GCS,
   with `PROVENANCE.json`); `driver=expert_v2` reads it.
@@ -89,15 +94,15 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 ## Instances and budget
 
 - **`rec`** (61729770; RTX 3090 at 260 W on a PCIe Gen4 ×1 link, Ryzen 7 7700X, 61 GB RAM, 200 GB disk,
-  Florida, $0.269/hr): recording `expert-demos-v1`, stops itself. Holds `pretrained/expert-v2` and the
-  dataset. 774 env-steps/s in point-cloud mode (b4090: 1,347). If `gpu start rec` fails later because
-  the GPU was taken, the dataset is stuck on its disk: see infra/GUIDE.md, Troubleshooting.
+  Florida, $0.269/hr): **stopped** 03:28 UTC by its queue; disk kept, holding `expert-demos-v1`,
+  `pretrained/expert-v2` and the dry runs. `gpu start rec` to continue. If it fails because the GPU was
+  taken, the dataset is also in GCS (about $4 to download to another Vast instance).
 - **`b4090`** (61551222): **destroyed** 2026-11-21 at the user's request; everything from it is in GCS.
 - **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
   team). The owner should check the personal account in the console.
-- **Spent (Vast team):** $15.52 of the $50; $34.48 credit left (`vastai show user`, 01:33 UTC
-  2026-11-21). `expert-v2` training cost about $7; the recording about $0.60 more.
+- **Spent (Vast team):** $16.24 of the $50; $33.76 credit left (`vastai show user`, 03:35 UTC
+  2026-11-21).
 
 ## Open Questions
 
@@ -110,10 +115,9 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **When `expert-demos-v1` is done** (about 03:40 UTC; `rec` stops itself): `gpu start rec`, check 100
-   files `teacher_batch_{0,1}_{0..49}.pt` of 326,915,301 bytes each, both queues' exit codes, and the
-   collection logs' reward lines. Write `MANIFEST.json` (run IDs, commit, counts, format).
-2. **Measure BC on an idle GPU**, find what the 28 s per iteration is, fix it if cheap, then choose the
-   iteration count for step 5 (how many passes over 5.12 M upstream intended) and start
-   `dml/wrappers/train_depth_policy.sh` on `rec` with `--stop-instance`.
-3. Evaluate the depth policy (`evaluate driver.kind=depth`), first dry-run on a small env count.
+1. **User picks the BC length**, then on `rec`: `train_depth_policy.sh {CKPT_DIR} expert-demos-v1 <N>` in a
+   `queue --stop-instance`; evaluate checkpoints (every 50 iterations are saved) with
+   `evaluate driver=depth_policy_v1 task=axis_x_pc +driver.run=<RUN> driver.checkpoint=model_bc_<it>.pth`
+   while it trains, on training and held-out shapes; promote the chosen one to `pretrained/depth-policy-v1`.
+2. Inspect `paired-dryrun`'s contents (images, clouds, 3D summary, actions) before step 8.
+3. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.

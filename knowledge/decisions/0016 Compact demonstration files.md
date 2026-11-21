@@ -37,9 +37,10 @@ transitions):
 | --- | --- | --- | --- |
 | upstream (float32 tuple) | 20,928 | 107 GB | — |
 | `compact-f32` | 11,233 | 57.5 GB | none |
-| `compact-f16` | 6,385 | 32.7 GB | max 0.06 mm, mean 0.008 mm |
+| `compact-f16` | 6,385 | 32.7 GB | max 0.06 mm, mean 0.008 mm (dry run) |
 
-- Coordinates lie within ±0.24 m of the palm, where float16's step is at most 0.12 mm. The camera's
+- In the dry run coordinates lay within ±0.24 m of the palm (error at most 0.06 mm); over all of
+  `expert-demos-v1` they reach 0.45 m (y), where float16's error is at most 0.12 mm. The camera's
   depth noise (0.6% of depth, about 3 mm) and the touch box (3 mm thick) are far coarser.
 - Loading costs about the same: 0.27–0.29 s per file against upstream's 0.22 s.
 - The 3,602 no-contact and 256 all-zero transitions of the dry run were all recognized; none was raw.

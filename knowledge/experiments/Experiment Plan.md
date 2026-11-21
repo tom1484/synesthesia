@@ -23,7 +23,7 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
 | 2 | Retrain the expert | `expert-v2` | 1 | done 2026-11-21: epoch 12,000 of run `20261120-082510-train_expert-v2_s0`, CRR 1112 (stopped early) |
 | 3 | Measure the RGB camera's cost | recording speed and size | — | measured; point-cloud mode too slow, vectorizing |
-| 4 | Record the expert's demonstrations | `expert-demos` | 2 | recording on `rec` (`expert-demos-v1`, 5.12 M, compact-f16) |
+| 4 | Record the expert's demonstrations | `expert-demos` | 2 | done 2026-11-21: `expert-demos-v1`, 5.12 M transitions, compact-f16, 32.7 GB (on `rec` and in GCS) |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
 | 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | not started |
 | 7 | Pretrain the encoders | `enc-dino`, `enc-dino-da`, `enc-dino-da-vits` | 6 | not started |
@@ -137,6 +137,13 @@ finishes.**
   - stored with the touch and joint readings and the expert's actions.
 - **Expected:** a dataset the size Robot Synesthesia's BC trainer uses, set after step 3's
   measurements.
+- **Result (2026-11-21):** `expert-demos-v1`, 100 files of 51,200 = 5,120,000 transitions, on the 12
+  training shapes, recorded on `rec` by two workers in 1 h 48 min (runs
+  `20261121-012749-collect_expert-demos-v1_w0`, `20261121-012755-collect_expert-demos-v1_w1`, commit
+  `3b7f015`). Compact format ([[decisions/0016 Compact demonstration files]]), 32.7 GB; every file decoded
+  and checked: 6.0% no-contact transitions, 512 all-zero first steps, no non-finite values.
+  `MANIFEST.json` beside the files; pushed to `datasets/expert-demos-v1`. The expert's episode reward
+  while recording (sampled actions): about 1,030–1,190 over 420–480 steps.
 
 ### 5. Train the depth policy (`depth-policy`)
 
