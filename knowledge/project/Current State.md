@@ -92,9 +92,15 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
   was stopped (`gpu start` hung; Vast: "Required resources are currently unavailable, state change
   queued"; the queued start was cancelled with `vastai stop instance`). Everything needed was in GCS.
   **Lesson:** stopping between steps can lose the machine; push a dataset to GCS before any stop.
-- **`w4090`** (61765642; RTX 4090 at 350 W, PCIe Gen3 ×16, Ryzen 5 5500, 31 GB RAM, 200 GB disk, Texas,
-  $0.469/hr): **stopped** 17:45 UTC by its last queue; disk kept (`expert-demos-v1`, `pretrained/expert-v2`,
-  the BC run). Restarting may fail if its GPU is taken (as with `rec`); everything is also in GCS.
+- **`w4090`** (61765642): **stopped, GPU taken.** `gpu start` at 22:45 UTC 2026-11-21 got "Required
+  resources are currently unavailable, state change queued", like `rec`; the queued start was cancelled
+  (`vastai stop instance`). Its disk (billed) holds `expert-demos-v1`, `pretrained/expert-v2` and the BC
+  run, all also in GCS. Destroy once the user agrees.
+- **Lesson (twice now):** a stopped Vast instance often cannot be restarted. Keep a machine running
+  from one step straight into the next, push anything needed to GCS, and use `--stop-instance` only
+  where the next step will run elsewhere anyway.
+- **`t4090`** (offer 58010958; RTX 4090, Ryzen 9 7950X3D, 31 GB RAM, 300 GB disk, Türkiye, $0.483/hr):
+  being launched for the step-9 cost measurement, then steps 8, 6 and 7.
 - **`b4090`** (61551222): **destroyed** 2026-11-21 at the user's request; everything from it is in GCS.
 - **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
