@@ -12,3 +12,4 @@ upstream:
   - task.env.legacy_obs=False
   - task.env.is_distillation=True
   - task.env.ablation_mode=multi-modality-plus
+  - ++task.env.vectorImaginedPc=True  # dml: batched robot and touch points (utils/imagined_pc.py), ~300x per call

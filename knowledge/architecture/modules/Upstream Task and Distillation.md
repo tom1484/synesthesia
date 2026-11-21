@@ -64,7 +64,8 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 - **The depth point cloud** is built from depth plus segmentation, passed through
   `utils/pc_utils.process_robot_pc`, reduced to 512 points with farthest-point sampling, multiplied by
   1 + 0.6% noise, and expressed relative to a palm-center offset.
-- **`fetch_imagined_pointcloud`** adds robot points sampled from link meshes, plus tactile points
+- **`fetch_imagined_pointcloud`** adds robot points sampled from link meshes (8 per link, each in a fixed
+  triangle: Open3D's `sample_points_uniformly` assigns triangles by cumulative area, not at random), plus tactile points
   (8 per triggered sensor × 16 sensors = 128). It loops over environments in Python.
 - **Each point has 6 channels:** xyz, then a one-hot point type (channel 3 robot, 4 camera, 5 tactile).
 
@@ -143,5 +144,7 @@ Code-derived, 2026-10-28. Verify against the code before relying on exact offset
 
 - `isaacgymenvs/tasks/base/vec_task.py` `fetch_imagined_pointcloud`: `task.env.vectorImaginedPc` samples
   every env at once with `isaacgymenvs/utils/imagined_pc.py` (pure torch). Equal to upstream's loop in
-  distribution, not bit for bit; same point order, tip-link transform, touch box and padding. Default off;
-  CPU-tested only so far ([[project/Current State]]).
+  distribution, not bit for bit; same point order, tip-link transform, touch box and padding, and
+  Open3D's fixed triangle per point. Default off; on in `task/axis_x_pc` and the expert-demos wrapper.
+  Checked on the live task by `dml.sim.check_imagined_pc`
+  ([[decisions/0015 Vectorized point cloud reproduces Open3D's fixed triangles]]).

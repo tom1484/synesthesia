@@ -10,7 +10,7 @@ import pytest
 import torch
 
 from isaacgymenvs.utils.imagined_pc import (CONTACT_BOX, TIP_CENTER, TIP_R0, TOUCH_POINTS, ImaginedPointCloud,
-                                            quat_xyzw_to_matrix)
+                                            open3d_triangles, quat_xyzw_to_matrix)
 
 ROOT = Path(__file__).resolve().parents[1]
 MESHES = ROOT / "assets/urdf/allegro_hand_description/meshes"
@@ -60,19 +60,27 @@ def test_link_and_tip_transforms_follow_upstream():
         assert np.allclose(pts[i, 1].numpy(), want_tip, atol=1e-5)
 
 
-def test_triangles_drawn_in_proportion_to_area_and_uniform_inside():
+def test_points_take_open3d_fixed_triangles_and_are_uniform_inside():
+    """Open3D gives point k to the first triangle whose cumulative area fraction F has round(8F) > k:
+    areas 0.5 and 1.5 (F = 0.25, 1) put points 0-1 in the first triangle and 2-7 in the second."""
     torch.manual_seed(0)
     v = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0],          # area 0.5
                   [0, 0, 1], [3, 0, 1], [0, 1, 1]], float)  # area 1.5
     pc = ImaginedPointCloud([(0, "link_0.0", v, np.array([[0, 1, 2], [3, 4, 5]]))], [])
     s = torch.zeros(4000, 1, 13)
     s[..., 6] = 1  # identity
-    pts = pc.robot_points(s).reshape(-1, 3)
-    upper = pts[:, 2] > 0.5
-    assert abs(upper.float().mean().item() - 0.75) < 0.01
+    pts = pc.robot_points(s)  # (4000, 8, 3)
+    assert (pts[:, :2, 2].abs() < 1e-6).all() and ((pts[:, 2:, 2] - 1).abs() < 1e-6).all()
     # uniform inside a triangle: the mean is its centroid
-    assert torch.allclose(pts[upper].mean(0), torch.tensor([1.0, 1 / 3, 1.0]), atol=0.01)
-    assert torch.allclose(pts[~upper].mean(0), torch.tensor([1 / 3, 1 / 3, 0.0]), atol=0.01)
+    assert torch.allclose(pts[:, :2].reshape(-1, 3).mean(0), torch.tensor([1 / 3, 1 / 3, 0.0]), atol=0.01)
+    assert torch.allclose(pts[:, 2:].reshape(-1, 3).mean(0), torch.tensor([1.0, 1 / 3, 1.0]), atol=0.025)  # x std 0.7: ~5 SE
+
+
+def test_open3d_rounding_is_half_away_from_zero():
+    # areas 2.5 and 5.5 (of 8): round(8 x 0.3125) = round(2.5) = 3 in C++, not numpy's 2
+    c = np.array([[[0, 0, 0], [5, 0, 0], [0, 1, 0]],
+                  [[0, 0, 1], [11, 0, 1], [0, 1, 1]]], float)
+    assert open3d_triangles(c).tolist() == [0, 0, 0, 1, 1, 1, 1, 1]
 
 
 def test_touch_points_order_padding_and_box():
@@ -124,8 +132,9 @@ def test_link_lists_follow_upstream_loop_order():
 @pytest.mark.parametrize("name,stl", [("link_3.0_tip", "modified_tip.STL"), ("link_1.0", "link_1.0.STL"),
                                       ("link_12.0", "link_12.0_right.STL")])
 def test_matches_open3d_on_real_meshes(name, stl):
-    """Upstream's per-env steps (deepcopy, scale/rotate/translate, sample_points_uniformly) against the
-    batched sampler on one pose: per-axis means and spreads agree."""
+    """Upstream's per-env steps (deepcopy, scale/rotate/translate, sample_points_uniformly with 8
+    points) against the batched sampler on one pose: each of the 8 points falls in the same triangle,
+    and its mean and spread agree."""
     o3d = pytest.importorskip("open3d", exc_type=ImportError)  # some wheels need system libraries
     torch.manual_seed(0)
     mesh = o3d.io.read_triangle_mesh(str(MESHES / stl))
@@ -143,12 +152,16 @@ def test_matches_open3d_on_real_meshes(name, stl):
         m.rotate(rot1, center=np.array([0, 0, 0]))
         m.translate(pos)
     o3d.utility.random.seed(0)
-    ref = np.asarray(m.sample_points_uniformly(number_of_points=40000).points)
+    n = 2000
+    ref = np.stack([np.asarray(m.sample_points_uniformly(number_of_points=8).points) for _ in range(n)])
     pc = ImaginedPointCloud([(0, name, np.asarray(mesh.vertices), np.asarray(mesh.triangles))], [])
-    ours = pc.robot_points(s.expand(5000, 1, 13).clone()).reshape(-1, 3).double().numpy()
-    extent = ref.std(0).max()
-    assert np.allclose(ours.mean(0), ref.mean(0), atol=0.02 * extent)
-    assert np.allclose(ours.std(0), ref.std(0), atol=0.02 * extent)
-    # the cloud lies on the same surface: every one of our points is near a reference point
-    lo, hi = ref.min(0) - 1e-4, ref.max(0) + 1e-4
-    assert ((ours >= lo) & (ours <= hi)).all()
+    ours = pc.robot_points(s.expand(n, 1, 13).clone()).double().numpy()  # (n, 8, 3)
+    # Point k's triangle, in world coordinates: every sample of ours and of Open3D lies in its plane
+    corners = pc.corners[0].double().numpy() @ rot1.T + pos  # (8, 3, 3)
+    normal = np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0])
+    normal /= np.linalg.norm(normal, axis=1, keepdims=True)
+    for pts in (ref, ours):
+        assert np.abs(((pts - corners[None, :, 0]) * normal).sum(-1)).max() < 1e-5
+    se = np.sqrt(ref.var(0) / n + ours.var(0) / n) + 1e-12
+    assert (np.abs(ref.mean(0) - ours.mean(0)) / se).max() < 5
+    assert np.allclose(ours.std(0), ref.std(0), rtol=0.15, atol=1e-6)

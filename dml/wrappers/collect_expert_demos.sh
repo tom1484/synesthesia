@@ -44,4 +44,5 @@ exec python ./isaacgymenvs/train_distillation.py headless=True \
   task.env.ablation_mode=multi-modality-plus \
   distill.learn.nsteps=$((200 * FILES)) distill.learn.max_iterations=1 \
   "task.env.objectSubset=$TRAIN_SHAPES" seed="$WORKER" \
+  ++task.env.vectorImaginedPc=True \
   "$@"

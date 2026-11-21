@@ -4,10 +4,14 @@
 # 175 env-steps/s at 256 envs on a 3090. Here every env is sampled at once on the device.
 #
 # It matches upstream in distribution, not bit for bit:
-# - Robot points: Open3D's sample_points_uniformly picks triangles in proportion to area and a point
-#   uniformly in each (barycentric sqrt trick). Upstream transforms the mesh first and samples after;
-#   here each link's mesh is sampled in its own frame and the link pose applied after. A rigid motion
-#   (and the tips' uniform 0.001 scale) keeps sampling uniform by area, so the two are equal in law.
+# - Robot points: Open3D's sample_points_uniformly does NOT draw triangles at random. It walks the
+#   triangles in order with the cumulative area fraction F, and point k (of N = 8) goes to the first
+#   triangle t with round(F[t]·N) > k (std::round, half away from zero); only the place inside that
+#   triangle is random (barycentric sqrt trick). So each link's 8 points come from 8 fixed triangles,
+#   chosen here once by the same rule (checked against Open3D 0.18: dml.sim.check_imagined_pc and
+#   tests/test_imagined_pc.py). Upstream transforms the mesh first and samples after; here each
+#   point is sampled in the link's frame and the pose applied after, which is equal in law (a rigid
+#   motion and the tips' uniform 0.001 scale keep area ratios and uniformity inside a triangle).
 # - Tip links (name ending 'tip') keep upstream's quirk: R1·R0·(0.001·p − c) + link_pos, with R0 a 90°
 #   turn about z and c = (0, 0, 0.02). The other links: R1·p + link_pos.
 # - Touch points: 8 per triggered sensor, uniform in a 0.003011 × 0.01 × 0.02 box in the sensor link's
@@ -46,6 +50,23 @@ def tip_local(vertices: np.ndarray) -> np.ndarray:
     return (0.001 * vertices - TIP_CENTER) @ TIP_R0.T
 
 
+def open3d_triangles(corners: np.ndarray, n: int = POINTS_PER_LINK) -> np.ndarray:
+    """The triangle each of Open3D's n sample_points_uniformly points falls in, in output order.
+
+    Open3D (TriangleMesh::SamplePointsUniformlyImpl) turns the triangle areas into cumulative
+    fractions F and fills points while point_idx < round(F[t]·n), triangle by triangle.
+    corners: (T, 3, 3) float64.
+    """
+    area = 0.5 * np.linalg.norm(np.cross(corners[:, 1] - corners[:, 0], corners[:, 2] - corners[:, 0]), axis=1)
+    surface = np.add.accumulate(area)[-1]  # summed in order, as Open3D does
+    frac = np.add.accumulate(area / surface)
+    filled = np.floor(frac * n + 0.5)  # std::round for positive values
+    tri = np.array([int(np.argmax(filled > k)) for k in range(n)])
+    # Open3D leaves points it never fills at the origin; that would need filled[-1] < n.
+    assert filled[-1] >= n and all(filled[t] > k for k, t in enumerate(tri)), "Open3D would leave points unfilled"
+    return tri
+
+
 class ImaginedPointCloud:
     """Robot and touch points for every env at once.
 
@@ -59,21 +80,14 @@ class ImaginedPointCloud:
         assert len(sensor_links) * POINTS_PER_LINK <= TOUCH_POINTS, len(sensor_links)
         self.device = torch.device(device)
         self.mesh_body = torch.tensor([m[0] for m in mesh_links], dtype=torch.long, device=self.device)
-        corners, areas = [], []
+        corners = []
         for _, name, verts, tris in mesh_links:
             verts = np.asarray(verts, dtype=np.float64)
             if name.endswith("tip"):
                 verts = tip_local(verts)
             c = verts[np.asarray(tris, dtype=np.int64)]  # (T, 3 corners, 3)
-            corners.append(c)
-            areas.append(0.5 * np.linalg.norm(np.cross(c[:, 1] - c[:, 0], c[:, 2] - c[:, 0]), axis=1))
-        t_max = max(len(c) for c in corners)
-        # Padded to the largest mesh; padded triangles get weight 0 and are never drawn.
-        self.corners = torch.zeros(len(corners), t_max, 3, 3, dtype=torch.float32, device=self.device)
-        self.weights = torch.zeros(len(corners), t_max, dtype=torch.float32, device=self.device)
-        for i, (c, a) in enumerate(zip(corners, areas)):
-            self.corners[i, :len(c)] = torch.as_tensor(c, dtype=torch.float32)
-            self.weights[i, :len(a)] = torch.as_tensor(a, dtype=torch.float32)
+            corners.append(c[open3d_triangles(c)])  # (8, 3, 3): the triangle of each point
+        self.corners = torch.as_tensor(np.stack(corners), dtype=torch.float32, device=self.device)  # (L, 8, 3, 3)
         self.sensor_body = torch.tensor([s[0] for s in sensor_links], dtype=torch.long, device=self.device)
         self.sensor_slot = torch.tensor([s[1] for s in sensor_links], dtype=torch.long, device=self.device)
         self.box = torch.tensor(CONTACT_BOX, dtype=torch.float32, device=self.device)
@@ -100,13 +114,11 @@ class ImaginedPointCloud:
     def robot_points(self, rb_states: torch.Tensor) -> torch.Tensor:
         """(N, links·8, 3) points on the link meshes; rb_states (N, bodies, 13)."""
         n, links, k = rb_states.shape[0], len(self.mesh_body), POINTS_PER_LINK
-        tri = torch.multinomial(self.weights, n * k, replacement=True)  # (L, N·K)
-        c = self.corners[torch.arange(links, device=self.device)[:, None], tri]  # (L, N·K, 3, 3)
-        r1 = torch.rand(links, n * k, 1, device=self.device)
-        r2 = torch.rand(links, n * k, 1, device=self.device)
+        c = self.corners  # (L, K, 3 corners, 3)
+        r1 = torch.rand(n, links, k, 1, device=self.device)
+        r2 = torch.rand(n, links, k, 1, device=self.device)
         s = r1.sqrt()
-        p = (1 - s) * c[:, :, 0] + s * (1 - r2) * c[:, :, 1] + s * r2 * c[:, :, 2]
-        p = p.reshape(links, n, k, 3).permute(1, 0, 2, 3)  # (N, L, K, 3)
+        p = (1 - s) * c[:, :, 0] + s * (1 - r2) * c[:, :, 1] + s * r2 * c[:, :, 2]  # (N, L, K, 3)
         state = rb_states[:, self.mesh_body].to(torch.float32)
         rot = quat_xyzw_to_matrix(state[..., 3:7])
         world = torch.einsum("nlij,nlkj->nlki", rot, p) + state[:, :, None, :3]
