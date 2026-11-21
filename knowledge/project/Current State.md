@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-21 03:35 UTC
+Updated: 2026-11-21 07:05 UTC
 
 ## Current Objective
 
@@ -19,14 +19,17 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 - **Step 4 done: `expert-demos-v1`**, 5,120,000 transitions in 100 compact files (32.7 GB) on `rec` and in
   GCS (`datasets/expert-demos-v1`, with `MANIFEST.json`); every file decoded and checked
   ([[experiments/Experiment Plan]], step 4).
-- **Step 5 ready; waiting on the user's choice of BC length.** BC now takes 10.1 s per iteration on
-  `rec`'s idle GPU (2.1 s loading 4 files, 7.8 s for 128 minibatches; run `20261121-032436-bc_timing_v1`),
-  down from 42 s: the padded-point loop is batched, files are concatenated whole, minibatches are slices
-  (all equivalent to upstream). Upstream's default 20,000 iterations would take 56 h ($15); options and
-  costs were put to the user.
-  - What is left of the 7.8 s is probably the 4 GB of float32 per iteration over `rec`'s PCIe ×1 link,
-    plus the PointNet's 1.3 GB activations per layer; sending float16 and decoding on the GPU would cut
-    the transfer.
+- **Step 5 running on `w4090`: run `20261121-065727-train_depth-policy-v1_s0`** (queue `bc-v1`,
+  `--stop-instance`), `train_depth_policy.sh {CKPT_DIR} expert-demos-v1 5000`, started 06:57 UTC. The user
+  approved a 5,000-iteration cap with evaluations along the way and an early stop on plateau.
+  - 7.7 s per iteration (load 3.1 s, train 4.2 s), so 5,000 ends about 17:40 UTC, about $5. Checkpoints
+    `model_bc_<it>.pth` every 50 iterations in the run's checkpoint directory (and in GCS).
+  - Queue `evalwatch-v1` runs `dml/wrappers/eval_depth_ckpts.sh train_depth-policy-v1_s0 500 1000 2000
+    3000 4000 5000`: as each checkpoint appears it starts its own self-stopping queue
+    `eval-<run>-it<N>` (run names `eval_depth_train_depth-policy-v1_s0_it<N>`; 500 episodes, all 16
+    shapes, per-shape results in `metrics.json`). Expected near 08:05, 09:05, 11:15, 13:25, 15:30, 17:40 UTC.
+  - Loading is now 40% of an iteration (the Ryzen 5 5500 is slower than `rec`'s 7700X); prefetching the
+    next iteration's files in a thread would bring it near 4.3 s, for later BC runs.
 - **Dry runs on a GPU, all exit 0** (with the 2-iteration smoke checkpoint
   `20261121-013132-bc_smoke_compact_vec/model_bc_2.pth`):
   - `evaluate driver=depth_policy_v1 task=axis_x_pc` (`20261121-032548-eval_depth_dryrun`, 16 episodes,
@@ -93,10 +96,13 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Instances and budget
 
-- **`rec`** (61729770; RTX 3090 at 260 W on a PCIe Gen4 ×1 link, Ryzen 7 7700X, 61 GB RAM, 200 GB disk,
-  Florida, $0.269/hr): **stopped** 03:28 UTC by its queue; disk kept, holding `expert-demos-v1`,
-  `pretrained/expert-v2` and the dry runs. `gpu start rec` to continue. If it fails because the GPU was
-  taken, the dataset is also in GCS (about $4 to download to another Vast instance).
+- **`rec`** (61729770): **destroyed** 2026-11-21 ~04:10 UTC. Its GPU was rented by someone else while it
+  was stopped (`gpu start` hung; Vast: "Required resources are currently unavailable, state change
+  queued"; the queued start was cancelled with `vastai stop instance`). Everything needed was in GCS.
+  **Lesson:** stopping between steps can lose the machine; push a dataset to GCS before any stop.
+- **`w4090`** (61765642; RTX 4090 at 350 W, PCIe Gen3 ×16, Ryzen 5 5500, 31 GB RAM, 200 GB disk, Texas,
+  $0.469/hr): running step 5; stops itself when BC and every evaluation queue are done. Holds
+  `expert-demos-v1` (pulled from GCS in 12.7 min) and `pretrained/expert-v2`.
 - **`b4090`** (61551222): **destroyed** 2026-11-21 at the user's request; everything from it is in GCS.
 - **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
@@ -115,9 +121,9 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **User picks the BC length**, then on `rec`: `train_depth_policy.sh {CKPT_DIR} expert-demos-v1 <N>` in a
-   `queue --stop-instance`; evaluate checkpoints (every 50 iterations are saved) with
-   `evaluate driver=depth_policy_v1 task=axis_x_pc +driver.run=<RUN> driver.checkpoint=model_bc_<it>.pth`
-   while it trains, on training and held-out shapes; promote the chosen one to `pretrained/depth-policy-v1`.
-2. Inspect `paired-dryrun`'s contents (images, clouds, 3D summary, actions) before step 8.
-3. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.
+1. **Read each BC checkpoint evaluation** as it lands (GCS `experiments/*eval_depth_train_depth-policy-v1_s0_it*`):
+   CRR, TTF, turns on training and held-out shapes, against `expert-v2` (CRR 1112). Report to the user;
+   stop BC early (end the `bc-v1` queue session first, as in infra/GUIDE.md) once evaluations plateau.
+2. Promote the chosen checkpoint to `pretrained/depth-policy-v1/model.pth` (with `PROVENANCE.json`).
+3. Regenerate and inspect a paired-data dry run (images, clouds, 3D summary, actions) before step 8.
+4. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.
