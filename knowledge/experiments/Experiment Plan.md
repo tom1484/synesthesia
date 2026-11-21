@@ -23,7 +23,7 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
 | 2 | Retrain the expert | `expert-v2` | 1 | done 2026-11-21: epoch 12,000 of run `20261120-082510-train_expert-v2_s0`, CRR 1112 (stopped early) |
 | 3 | Measure the RGB camera's cost | recording speed and size | — | measured; point-cloud mode too slow, vectorizing |
-| 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
+| 4 | Record the expert's demonstrations | `expert-demos` | 2 | recording on `rec` (`expert-demos-v1`, 5.12 M, compact-f16) |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
 | 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | not started |
 | 7 | Pretrain the encoders | `enc-dino`, `enc-dino-da`, `enc-dino-da-vits` | 6 | not started |

@@ -9,8 +9,10 @@
 #   and the first step of each env records an all-zero cloud (and observation).
 # So the types become one code per transition (KIND_*), checked on write; a transition matching no code
 # keeps its full float32 cloud. xyz is stored as float32 (DML_DEMO_FORMAT=compact-f32, lossless) or
-# float16 (compact-f16: within ±0.24 m of the palm the error is at most 0.06 mm). Points exactly at
-# -palm_center_offset (FPS padding, which distill_bc_warmup.py finds by exact equality) are kept exact.
+# float16 (compact-f16: within ±0.24 m of the palm the error is at most 0.06 mm). Any point with a
+# coordinate exactly equal to the same coordinate of -palm_center_offset is kept exact: BC
+# (replace_padding) replaces such points, matching per coordinate, as upstream's loop did. No offset
+# coordinate is representable in float16, so a decoded coordinate never matches by accident.
 # obs, actions and sigmas stay float32.
 import os
 from typing import Dict, Tuple
@@ -49,10 +51,10 @@ def pack(obs, actions, sigmas, pointcloud, xyz_dtype=torch.float16) -> Dict:
     kind[from_camera] = KIND_TOUCH_FROM_CAMERA
     kind[zero] = KIND_ZERO
     raw_idx = (kind == KIND_RAW).nonzero().flatten()
-    # points that must come back bit for bit
+    # points that must come back bit for bit: any coordinate equal to the padding's (BC matches per coordinate)
     exact = torch.zeros(n, p, dtype=torch.bool)
     for pad in PADDING:
-        exact |= (xyz == pad).all(-1)
+        exact |= (xyz == pad).any(-1)
     exact_idx = exact.nonzero()  # (K, 2)
     out = {
         "format": FORMAT,
@@ -100,8 +102,8 @@ def check(original, packed: Dict, xyz_tol: float) -> None:
     assert err <= xyz_tol, f"xyz error {err} > {xyz_tol}"
     idx = packed["exact_idx"]
     assert torch.equal(q[idx[:, 0], idx[:, 1]], pc[idx[:, 0], idx[:, 1]]), "padding points not exact"
-    for pad in PADDING:  # every padding point of the original is still exactly one
-        assert torch.equal((q[..., :3] == pad).all(-1), (pc[..., :3] == pad).all(-1)), "padding points moved"
+    for pad in PADDING:  # BC's per-coordinate padding test sees the same points
+        assert torch.equal(q[..., :3] == pad, pc[..., :3] == pad), "padding points moved"
 
 
 def save_demos(path: str, obs, actions, sigmas, pointcloud) -> None:
@@ -118,6 +120,16 @@ def save_demos(path: str, obs, actions, sigmas, pointcloud) -> None:
     tmp = path + ".tmp"
     torch.save(packed, tmp)
     os.replace(tmp, path)  # never a half-written file under the name BC lists
+
+
+def replace_padding(pc: torch.Tensor) -> torch.Tensor:
+    """distill_bc_warmup's padded-point replacement for a (B, 808, 6) batch, without its per-sample loop:
+    for each offset in turn, every point with any coordinate equal to that offset's coordinate becomes
+    the sample's point 0 (as it was before that pass). In place, and returned."""
+    for pad in PADDING.to(pc.device):
+        hit = (pc[:, :, :3] == pad).any(-1, keepdim=True)  # (B, P, 1)
+        pc.copy_(torch.where(hit, pc[:, :1].clone(), pc))
+    return pc
 
 
 def load_demos(path: str, map_location=None):

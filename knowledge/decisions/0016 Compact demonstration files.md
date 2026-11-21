@@ -13,12 +13,20 @@ form, `DML_DEMO_FORMAT=compact-f16` (the wrapper's default):
 - the point cloud's 3 type channels become one code per transition: standard, no contact (the 128 touch
   points are copies of camera point 0, type included), or all zero (each env's first recorded step); a
   transition that fits none keeps its full float32 cloud;
-- xyz as float16; points exactly at `-palm_center_offset` (FPS padding, which BC finds by exact equality)
-  are stored exactly;
+- xyz as float16; points with a coordinate exactly at `-palm_center_offset`'s (FPS padding, which BC
+  finds by exact equality) are stored exactly;
 - observation, actions and sigmas stay float32.
 
 Every file is decoded and compared with the original before it is written. BC reads both formats, and
 only `teacher_batch_*.pt` files.
+
+BC's padded-point replacement matches **per coordinate**: upstream's loop replaces a point when any one
+coordinate equals the offset's. From the commit after `3b7f015`, any point with such a coordinate is stored
+exactly, and `check` compares the per-coordinate matches. No offset coordinate is representable in
+float16, so decoding never creates a match. `expert-demos-v1` was started with the earlier version, which
+kept only whole-point matches exact: a float32 coordinate that equalled an offset coordinate by chance
+(roughly 1 in 10⁷ coordinates; not counted) is not replaced by BC there. The effect is negligible. BC's per-sample loop is batched (`replace_padding`, tested against
+the released loop).
 
 ## Why
 

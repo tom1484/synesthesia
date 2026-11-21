@@ -87,3 +87,40 @@ def test_unknown_format_is_refused(tmp_path, monkeypatch):
     monkeypatch.setenv(cd.ENV_VAR, "zip")
     with pytest.raises(ValueError):
         cd.save_demos(str(tmp_path / "x.pt"), *synthetic())
+
+
+def upstream_padding_loop(pc):
+    """distill_bc_warmup.py's loop as released (CPU instead of .cuda())."""
+    for i in range(pc.shape[0]):
+        zeros = torch.where(pc[i, :, :3] == -torch.tensor([5.7225e-01, 1.0681e-04, 1.7850e-01]))
+        pc[i][zeros[0]] = pc[i, 0, :].clone()
+        zeros2 = torch.where(pc[i, :, :3] == -torch.tensor([5.3432e-01, -1.5243e-06, 2.0256e-01]))
+        pc[i][zeros2[0]] = pc[i, 0, :].clone()
+    return pc
+
+
+def test_replace_padding_matches_upstream_loop():
+    pc = synthetic(32, seed=3)[3]
+    pc[7, 3, 0] = cd.PADDING[0, 0]           # one coordinate only: upstream still replaces the point
+    pc[8, 9, 1] = cd.PADDING[1, 1]
+    pc[9, 0, :3] = cd.PADDING[0]             # point 0 itself is padding
+    pc[9, 20:30, :3] = cd.PADDING[0]
+    pc[10, 0, 2] = cd.PADDING[1, 2]          # point 0 matches the second offset only
+    pc[10, 40:44, :3] = cd.PADDING[1]
+    want = upstream_padding_loop(pc.clone())
+    got = cd.replace_padding(pc.clone())
+    assert torch.equal(got, want)
+    assert not torch.equal(want, pc)          # the case actually exercises replacements
+
+
+def test_f16_keeps_per_coordinate_padding_matches():
+    data = synthetic()
+    data[3][0, 33, 1] = cd.PADDING[0, 1]      # a lone matching coordinate
+    packed = cd.pack(*data, xyz_dtype=torch.float16)
+    out = cd.unpack(packed)[3]
+    assert torch.equal(out[0, 33, :3], data[3][0, 33, :3])
+    assert torch.equal(cd.replace_padding(out.clone())[..., 3:], upstream_padding_loop(data[3].clone())[..., 3:])
+    ours, theirs = cd.replace_padding(out.clone()), upstream_padding_loop(data[3].clone())
+    assert torch.equal(ours[0, 33], ours[0, 0]) and torch.equal(theirs[0, 33], theirs[0, 0])  # replaced in both
+    assert (ours[..., :3] - theirs[..., :3]).abs().max() <= 1.3e-4  # only float16 rounding remains
+    cd.check(data, packed, xyz_tol=1e-3)

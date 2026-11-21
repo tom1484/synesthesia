@@ -11,7 +11,7 @@ import numpy as np
 import tempfile
 
 import torch
-from distillation.rl_pytorch.rl_pytorch.distill.compact_demos import load_demos  # dml
+from distillation.rl_pytorch.rl_pytorch.distill.compact_demos import load_demos, replace_padding  # dml
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data.sampler import BatchSampler, SequentialSampler
@@ -477,11 +477,8 @@ class DistillWarmUpTrainer:
                     teacher_pointcloud_batch = teacher_pointcloud_storage[indices].to(self.device)
                     student_obs_batch = {'obs': teacher_obs_batch, 'pointcloud': teacher_pointcloud_batch}
                     if teacher_pointcloud_batch.shape[1] == 808:
-                        for i in range(teacher_pointcloud_batch.shape[0]):  # remove padded points
-                            zeros = torch.where(teacher_pointcloud_batch[i, :, :3] == -torch.tensor([5.7225e-01, 1.0681e-04, 1.7850e-01]).cuda())
-                            teacher_pointcloud_batch[i][zeros[0]] = teacher_pointcloud_batch[i, 0, :].clone()
-                            zeros2 = torch.where(teacher_pointcloud_batch[i, :, :3] == -torch.tensor([5.3432e-01, -1.5243e-06, 2.0256e-01]).cuda())
-                            teacher_pointcloud_batch[i][zeros2[0]] = teacher_pointcloud_batch[i, 0, :].clone()
+                        # dml: upstream's per-sample loop, batched (compact_demos.replace_padding; same result)
+                        replace_padding(teacher_pointcloud_batch)
                 else:
                     student_obs_batch = teacher_obs_batch
                 res_dict = self.calc_gradients(self.student_actor_critic, student_obs_batch, teacher_actions_batch)

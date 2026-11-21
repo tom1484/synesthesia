@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-21 00:35 UTC
+Updated: 2026-11-21 01:40 UTC
 
 ## Current Objective
 
@@ -16,6 +16,21 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
+- **Step 4, `expert-demos-v1`, recording on `rec`** (5.12 M transitions = 100 files, the paper's size):
+  two workers (`queue demos-v1-w0|w1`, 50 files each, `--stop-instance`) of
+  `dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth expert-demos-v1 <w> 50
+  task.env.hideObjectRot=True`, started 01:28 UTC. A file per worker every 159 s, so done about 03:40
+  UTC; then `rec` stops itself. Files go to `/workspace/datasets/expert-demos-v1/` on `rec` (not GCS).
+  - Compact format, 6.4 KB per transition, 32.7 GB in all
+    ([[decisions/0016 Compact demonstration files]]); written by the version before the
+    per-coordinate padding fix (negligible; see the decision).
+  - Dry runs on `rec`: `20261121-012324-collect_expert-demos-dryrun-compact` (one file) and BC smoke tests
+    `20261121-012505-bc_smoke_compact`, `20261121-013132-bc_smoke_compact_vec` (2 iterations each, same
+    losses 8.4203 → 4.1537).
+- **BC speed is the next problem (step 5):** about 42 s per iteration (4 files, 128 minibatches) before
+  batching the padded-point loop, 28 s after, measured while recording shared the GPU. The wrapper's
+  example of 2,000 iterations would take 15–23 h. Measure on an idle GPU; the rest is probably loading
+  (`extend` of 204,800 single tensors, then `stack`).
 - **Step 2 done: `expert-v2` = epoch 12,000** of run `20261120-082510-train_expert-v2_s0`, stopped early by
   the user at epoch 12,081 (00:03 UTC 2026-11-21). Promoted to `pretrained/expert-v2/model.pth` (in GCS,
   with `PROVENANCE.json`); `driver=expert_v2` reads it.
@@ -73,14 +88,17 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Instances and budget
 
-- **`b4090`** (61551222; RTX 4090, Ryzen 9 9950X3D, $0.451/hr): **running, idle** (00:32 UTC
-  2026-11-21). Holds `pretrained/expert-v2` and the training run. Nothing will stop it by itself: stop
-  it (`gpu stop b4090`) or queue the next work with `--stop-instance`.
-- **`work`** (61611896; RTX 3090, i7-12700KF, power-capped at 250 W, $0.311/hr): **stopped**; disk kept.
+- **`rec`** (61729770; RTX 3090 at 260 W on a PCIe Gen4 ×1 link, Ryzen 7 7700X, 61 GB RAM, 200 GB disk,
+  Florida, $0.269/hr): recording `expert-demos-v1`, stops itself. Holds `pretrained/expert-v2` and the
+  dataset. 774 env-steps/s in point-cloud mode (b4090: 1,347). If `gpu start rec` fails later because
+  the GPU was taken, the dataset is stuck on its disk: see infra/GUIDE.md, Troubleshooting.
+- **`b4090`** (61551222; RTX 4090, Ryzen 9 9950X3D): **stopped** 01:30 UTC; disk kept (60 GB, nothing
+  needed on it: the training run and `expert-v2` are in GCS). Destroy when no longer wanted.
+- **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
   team). The owner should check the personal account in the console.
-- **Spent (Vast team):** $14.99 of the $50; $35.01 credit left (`vastai show user`, 00:30 UTC
-  2026-11-21). `expert-v2` training cost about $7.
+- **Spent (Vast team):** $15.52 of the $50; $34.48 credit left (`vastai show user`, 01:33 UTC
+  2026-11-21). `expert-v2` training cost about $7; the recording about $0.60 more.
 
 ## Open Questions
 
@@ -93,12 +111,10 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **Step 4, `expert-demos`, on `b4090`** (the expert is already there; record and train on one machine).
-   First a dry run of `dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth
-   <name> 0 1 task.env.hideObjectRot=True` (one file, 51,200 transitions) to check the upstream path
-   with `++task.env.vectorImaginedPc=True` and the file format.
-   - **Disk trap:** `b4090` has a 60 GB disk (59 GB free); the paper's 5.12 M transitions are about
-     100 GB as upstream's float32 `.pt` files. Decide with the user: fewer transitions (about 2.5 M fit),
-     a smaller storage format, or a new instance with a bigger disk (the expert is 7 MB in GCS).
-2. **Step 5, depth policy BC** on the same machine (`dml/wrappers/train_depth_policy.sh`).
-3. Dry-run `collect kind=paired`, `evaluate driver.kind=depth|rgb` on a small env count before steps 6–8.
+1. **When `expert-demos-v1` is done** (about 03:40 UTC; `rec` stops itself): `gpu start rec`, check 100
+   files `teacher_batch_{0,1}_{0..49}.pt` of 326,915,301 bytes each, both queues' exit codes, and the
+   collection logs' reward lines. Write `MANIFEST.json` (run IDs, commit, counts, format).
+2. **Measure BC on an idle GPU**, find what the 28 s per iteration is, fix it if cheap, then choose the
+   iteration count for step 5 (how many passes over 5.12 M upstream intended) and start
+   `dml/wrappers/train_depth_policy.sh` on `rec` with `--stop-instance`.
+3. Evaluate the depth policy (`evaluate driver.kind=depth`), first dry-run on a small env count.
