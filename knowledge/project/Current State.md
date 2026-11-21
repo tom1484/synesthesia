@@ -92,8 +92,7 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
   Florida, $0.269/hr): recording `expert-demos-v1`, stops itself. Holds `pretrained/expert-v2` and the
   dataset. 774 env-steps/s in point-cloud mode (b4090: 1,347). If `gpu start rec` fails later because
   the GPU was taken, the dataset is stuck on its disk: see infra/GUIDE.md, Troubleshooting.
-- **`b4090`** (61551222; RTX 4090, Ryzen 9 9950X3D): **stopped** 01:30 UTC; disk kept (60 GB, nothing
-  needed on it: the training run and `expert-v2` are in GCS). Destroy when no longer wanted.
+- **`b4090`** (61551222): **destroyed** 2026-11-21 at the user's request; everything from it is in GCS.
 - **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
   team). The owner should check the personal account in the console.
