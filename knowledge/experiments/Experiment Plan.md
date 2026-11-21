@@ -205,6 +205,15 @@ finishes.**
   - the depth policy's tactile points are sampled at random each step, so its 3D summary is stored as
     recorded, not recomputed.
 - **Size:** as large as step 3's measurements and the disk allow.
+- **Measured (2026-11-21, `x4090`: RTX 4090, EPYC 7402P):**
+  - Recording (`20261121-232120-collect_paired-timing`, 256 envs, a frame every 8 steps, training
+    shapes): 484 env-steps/s with the RGB camera, the point cloud and the depth policy, so about 60
+    samples/s; 3.0 GB per 20,480 samples (~150 KB each, raw uint8 images).
+  - **The depth policy's sigma is 1.0 on every action** (log-std 0: BC never trains it), so "sampled
+    actions" are close to random: in that recording 75% of samples come from the first 50 steps of an
+    episode (median step 27; episodes about 49 steps against 36 s in evaluation). `expert-v2`'s learned
+    sigma is about 1.0 on the 6 arm actions and 0.07–0.49 (median about 0.15) on the 16 hand actions.
+    Paired data must be recorded with mean actions or a small fixed noise instead.
 
 ### 9. Train the RGB policies
 
@@ -227,6 +236,11 @@ finishes.**
   | 5. Encoder size | `enc-dino-da-vits` | `act`, `act-3d` | fine-tuned | 1 | 2 |
 
 - **Names:** for example `rgb_dino-da_act-3d` trained with seed 1 is run `train_rgb_dino-da_act-3d_s1`.
+- **Measured training speed (2026-11-21, `x4090`, `paired-timing`, 3 epochs, `act-3d`, bf16, batch 256):**
+  ViT-Tiny fine-tuned 5.15 s per epoch of 20,480 samples (about 4,000 samples/s; run
+  `20261121-232801-time_rgb_vitt_ft`), ViT-Tiny frozen 2.4 s (8,500/s; `20261121-233044-time_rgb_vitt_frozen2`),
+  ViT-Small fine-tuned 11.5 s (1,800/s; `20261121-232924-time_rgb_vits_ft`). All 26 policies at 20 epochs
+  take about 0.127 s per paired sample: 500 k samples, 17.6 h; 1 M, 35 h.
 
 ### 10. Evaluate and analyze
 
