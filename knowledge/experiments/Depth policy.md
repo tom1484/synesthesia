@@ -16,6 +16,7 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
 | Iteration | Run | CRR | TTF (s) | Turns (held-out / training shapes) | Max turns | Full 50 s | Tilt / drift / fall |
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 500 | `20261121-080216-eval_depth_train_depth-policy-v1_s0_it500` | 609.0 ± 509.5 | 27.8 ± 19.7 | 5.64 (5.10 / 5.82) | 12.5 | 37% | 45% / 6% / 15% |
+| 1,000 | `20261121-090646-eval_depth_train_depth-policy-v1_s0_it1000` | 656.6 ± 515.7 | 29.3 ± 20.0 | 6.06 (5.15 / 6.36) | 12.5 | 42% | 46% / 7% / 10% |
 
 (`expert-v2`, the teacher, same protocol: CRR 1112.4, TTF 44.8 s, 10.17 turns (9.23 / 10.47), 85% full,
 14% / 2% / 0%; [[experiments/Expert]].)
@@ -23,3 +24,8 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
 - **Iteration 500:** 55% of the expert's reward and 55% of its turns. Shapes differ widely: the regular
   blocks (obj1, obj3, obj5, obj7) reach CRR 900–1,130, the cylinders and obj4, obj14, obj16 80–380.
   The object falls in 15% of episodes, against none for the expert.
+- **Iteration 1,000:** CRR +48 (one run's standard error is about 23, so about 1.5 standard errors of
+  the difference); training shapes +0.54 turns, held-out shapes flat (+0.05); falls 15% → 10%.
+  Per-shape numbers move by ±100–200 between checkpoints, about their sampling noise (~31 episodes each).
+- **BC loss is still falling** (log, mean over 50 iterations): 0.963 (0–49), 0.577 (50), 0.459 (200),
+  0.399 (400), 0.374 (600), 0.361 (800), 0.345 (1,000): about 4% per 200 iterations.
