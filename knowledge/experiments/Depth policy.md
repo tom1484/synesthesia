@@ -20,6 +20,7 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
 | 2,000 | `20261121-111517-eval_depth_train_depth-policy-v1_s0_it2000` | 704.3 ± 509.5 | 30.8 ± 19.7 | 6.49 (5.49 / 6.81) | 12.6 | 45% | 46% / 5% / 7% |
 | 3,000 | `20261121-132348-eval_depth_train_depth-policy-v1_s0_it3000` | 775.7 ± 493.3 | 33.8 ± 18.9 | 7.15 (6.33 / 7.42) | 12.9 | 50% | 40% / 5% / 7% |
 | 4,000 | `20261121-153119-eval_depth_train_depth-policy-v1_s0_it4000` | 803.8 ± 486.5 | 34.6 ± 18.7 | 7.43 (6.53 / 7.72) | 12.6 | 52% | 42% / 3% / 6% |
+| 5,000 | `20261121-173949-eval_depth_train_depth-policy-v1_s0_it5000` | **852.8 ± 476.5** | **36.1 ± 18.1** | **7.83 (6.42 / 8.29)** | 12.8 | **57%** | 38% / 4% / 4% |
 
 (`expert-v2`, the teacher, same protocol: CRR 1112.4, TTF 44.8 s, 10.17 turns (9.23 / 10.47), 85% full,
 14% / 2% / 0%; [[experiments/Expert]].)
@@ -46,3 +47,11 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
   normalization) but nothing calls it, there is no `student_resume` setting in `train_distillation.py`,
   and neither the optimizer state (saved in every checkpoint) nor the iteration counter is restored.
   Extending past the cap needs that patch first.
+- **Iteration 5,000 (end of the run, 17:40 UTC, exit 0):** CRR +49 (about 1.5 standard errors), training
+  shapes +0.57 turns, held-out shapes flat (6.42 against 6.53 at 4,000: within noise; flat since 3,000).
+  Falls 4%, tilt 38%. 77% of the expert's reward, 77% of its turns. BC loss 0.266 (4,000) → 0.263 →
+  0.264 → 0.257 → 0.255 → 0.252 (4,950–4,999): still falling slowly.
+- **Run summary:** reward rose at every checkpoint (609 → 657 → 704 → 776 → 804 → 853) and had not
+  clearly plateaued at the cap; the held-out shapes stopped improving after 3,000, so further gains
+  would mostly be on the training shapes. All 101 checkpoints (every 50 iterations) are in GCS. About
+  10.7 h on `w4090`.
