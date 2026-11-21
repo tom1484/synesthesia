@@ -19,11 +19,9 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 - **Step 4 done: `expert-demos-v1`**, 5,120,000 transitions in 100 compact files (32.7 GB) on `rec` and in
   GCS (`datasets/expert-demos-v1`, with `MANIFEST.json`); every file decoded and checked
   ([[experiments/Experiment Plan]], step 4).
-- **Step 5 trained, not yet promoted:** run `20261121-065727-train_depth-policy-v1_s0` finished its 5,000
-  iterations at 17:40 UTC (exit 0). Evaluations at 500–5,000 ([[experiments/Depth policy]]): CRR 609 →
-  853, 7.83 turns (held-out 6.42, training 8.29), 77% of `expert-v2`. Reward still rising at the cap;
-  held-out shapes flat since 3,000. **Waiting on the user:** which checkpoint to promote (recommended:
-  5,000) and whether to extend (BC resume needs a patch first).
+- **Step 5 done: `pretrained/depth-policy-v1`** = iteration 5,000 of run
+  `20261121-065727-train_depth-policy-v1_s0` (CRR 852.8, 7.83 turns, held-out 6.42; 77% of `expert-v2`),
+  promoted 2026-11-21 at the user's request ([[experiments/Depth policy]]).
 - **Dry runs on a GPU, all exit 0** (with the 2-iteration smoke checkpoint
   `20261121-013132-bc_smoke_compact_vec/model_bc_2.pth`):
   - `evaluate driver=depth_policy_v1 task=axis_x_pc` (`20261121-032548-eval_depth_dryrun`, 16 episodes,
@@ -115,10 +113,6 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. **User decides:** promote BC iteration 5,000 (recommended) as `pretrained/depth-policy-v1` (copy
-   `experiments/20261121-065727-train_depth-policy-v1_s0/checkpoints/model_bc_5000.pth` to
-   `pretrained/depth-policy-v1/model.pth` in GCS, with `PROVENANCE.json`), or extend BC (needs a resume
-   patch: `student_load` plus optimizer state and iteration counter).
-2. Step 8 (`paired-data`): propose its size from the disk and recording speed; regenerate and inspect a
+1. Step 8 (`paired-data`): propose its size from the disk and recording speed; regenerate and inspect a
    paired dry run on the machine that will record it.
-3. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.
+2. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.

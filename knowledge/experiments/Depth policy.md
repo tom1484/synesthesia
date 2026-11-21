@@ -55,3 +55,10 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
   clearly plateaued at the cap; the held-out shapes stopped improving after 3,000, so further gains
   would mostly be on the training shapes. All 101 checkpoints (every 50 iterations) are in GCS. About
   10.7 h on `w4090`.
+
+## Promoted (2026-11-21)
+
+**`depth-policy-v1` = iteration 5,000** (the user's choice, on the recommendation above): copied in GCS to
+`pretrained/depth-policy-v1/model.pth` (md5 identical to `model_bc_5000.pth`) with `PROVENANCE.json`.
+`dml/cfg/driver/depth_policy_v1.yaml` and `dml/cfg/depth/depth_policy_v1.yaml` read it. The run's source
+snapshot equals commit `6e83071` except an uncommitted `Current State.md`.

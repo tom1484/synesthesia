@@ -1,5 +1,6 @@
 # depth-policy: the depth-and-touch PointNet policy (upstream BC on expert-demos; Experiment Plan step 5).
-# Not trained yet: promote the chosen BC checkpoint to pretrained/depth-policy-v1/model.pth.
+# pretrained/depth-policy-v1/model.pth is iteration 5,000 of run 20261121-065727-train_depth-policy-v1_s0
+# (CRR 852.8, 7.83 turns; knowledge/experiments/Depth policy.md; PROVENANCE.json beside it).
 name: depth-policy-v1
 checkpoint: model.pth
 stochastic: true     # paired data steps with sampled actions and records the mean
