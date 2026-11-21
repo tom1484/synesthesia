@@ -17,6 +17,7 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
 | --- | --- | --- | --- | --- | --- | --- | --- |
 | 500 | `20261121-080216-eval_depth_train_depth-policy-v1_s0_it500` | 609.0 ± 509.5 | 27.8 ± 19.7 | 5.64 (5.10 / 5.82) | 12.5 | 37% | 45% / 6% / 15% |
 | 1,000 | `20261121-090646-eval_depth_train_depth-policy-v1_s0_it1000` | 656.6 ± 515.7 | 29.3 ± 20.0 | 6.06 (5.15 / 6.36) | 12.5 | 42% | 46% / 7% / 10% |
+| 2,000 | `20261121-111517-eval_depth_train_depth-policy-v1_s0_it2000` | 704.3 ± 509.5 | 30.8 ± 19.7 | 6.49 (5.49 / 6.81) | 12.6 | 45% | 46% / 5% / 7% |
 
 (`expert-v2`, the teacher, same protocol: CRR 1112.4, TTF 44.8 s, 10.17 turns (9.23 / 10.47), 85% full,
 14% / 2% / 0%; [[experiments/Expert]].)
@@ -28,4 +29,8 @@ upstream's behavior cloning (`distill_bc_warmup.py`, via `dml/wrappers/train_dep
   the difference); training shapes +0.54 turns, held-out shapes flat (+0.05); falls 15% → 10%.
   Per-shape numbers move by ±100–200 between checkpoints, about their sampling noise (~31 episodes each).
 - **BC loss is still falling** (log, mean over 50 iterations): 0.963 (0–49), 0.577 (50), 0.459 (200),
-  0.399 (400), 0.374 (600), 0.361 (800), 0.345 (1,000): about 4% per 200 iterations.
+  0.399 (400), 0.374 (600), 0.361 (800), 0.345 (1,000), 0.335 (1,200), 0.325 (1,400), 0.317 (1,600),
+  0.311 (1,800), 0.304 (2,000): about 4% per 200 iterations, slowing to 2%.
+- **Iteration 2,000:** CRR +48 over 1,000 (again about 1.5 standard errors), now three steps in the same
+  direction: 609 → 657 → 704. Held-out shapes moved this time (+0.34 turns); falls 10% → 7%. Tilt
+  still ends 46% of episodes. 63% of the expert's reward.
