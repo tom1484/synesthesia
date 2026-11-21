@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-20 19:00 UTC
+Updated: 2026-11-21 00:35 UTC
 
 ## Current Objective
 
@@ -16,47 +16,34 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
-- **Step 2, `expert-v2`, training on `b4090`.**
-  - Run `20261120-082510-train_expert-v2_s0`, queue `expert-v2` (`--ckpt-auto 600 --stop-instance`):
-    `scripts/teacher_axis.sh` with `task.env.hideObjectRot=True`
-    ([[decisions/0012 Expert does not see the object's orientation]]).
-  - At 17:10 UTC: epoch 6,777 of 20,100, about 28,000 env-steps/s, no errors. Full length ends about
-    09:30 UTC on 2026-11-21, then the instance stops itself.
-  - Training reward has plateaued at roughly 900–1,000 since epoch ~3,700 (6,300: 984; `expert-v1`
-    ended at 205). Periodic checkpoints `last_x-axis_ep_<E>_rew_<R>.pth` every 100 epochs are in GCS.
-  - **Checkpoints evaluated** (paper protocol, [[experiments/Expert]] "`expert-v2` checkpoint evaluation"):
-    CRR 987.5 at epoch 5,000, 1,031.5 at 7,000, 1,031.3 at 7,500 (paper 985.9); TTF 42.9 s (paper
-    45.1); 9.5 turns per episode. Flat from 7,000 to 7,500. **Waiting on the user's decision to stop
-    early or let it finish.**
-- **Point-cloud mode is too slow to record with** (the blocker for steps 4, 5, 8). A vectorized
-  version is written and CPU-tested, not yet run on a GPU (see below):
-  - 175 env-steps/s at 256 envs on a 3090 (159 with the RGB camera), so 5.12 M demonstrations would
-    take about 8 h.
-  - Cause: upstream's `fetch_imagined_pointcloud` (`isaacgymenvs/tasks/base/vec_task.py`) loops over
-    envs in Python. Per env it deep-copies 21 Open3D link meshes, transforms them and samples 8 points
-    each, then draws touch points with `random`.
-  - **Fix, written:** `isaacgymenvs/utils/imagined_pc.py` (pure torch), switched on in
-    `fetch_imagined_pointcloud` by `task.env.vectorImaginedPc=True` (default off). Tests:
-    `tests/test_imagined_pc.py` (transforms, area weighting, touch layout; an Open3D comparison on the
-    real STL meshes skips where Open3D won't load, which includes this Mac). Not yet in `task/axis_x_pc`.
-    - Sample each link's mesh in its own frame (area-weighted triangles, barycentric points), then apply
-      the link pose. A rigid transform keeps the uniform-by-area distribution, so this matches upstream
-      in distribution, not bit for bit.
-    - Keep upstream's quirks exactly:
-      - tip links use `R1·R0·(0.001·p − (0,0,0.02)) + link_pos`, with R0 a 90° turn about z;
-      - touch points: 8 per triggered sensor, uniform in a 0.003011 × 0.01 × 0.02 box, rotated and
-        translated by the sensor link, in body-index order, padded to 128 with the first point;
-      - with no contact, zeros, which `fetch_camera_observations` then replaces.
-    - `process_robot_pc` also has a short per-env index loop; measure before touching it.
-    - Then rerun `dml.stages.camera_cost task=axis_x_pc`.
+- **Step 2 done: `expert-v2` = epoch 12,000** of run `20261120-082510-train_expert-v2_s0`, stopped early by
+  the user at epoch 12,081 (00:03 UTC 2026-11-21). Promoted to `pretrained/expert-v2/model.pth` (in GCS,
+  with `PROVENANCE.json`); `driver=expert_v2` reads it.
+  - Paper protocol: CRR 1112.4 ± 365.4, TTF 44.8 s, 10.2 turns (held-out shapes 9.2, training 10.5),
+    against the paper's 985.9 and 45.1 s. Reproduced through the config: 1106.2
+    ([[experiments/Expert]], "`expert-v2` checkpoint evaluation").
+- **Point-cloud recording is no longer the blocker.** `task.env.vectorImaginedPc` (on in `task/axis_x_pc`
+  and `dml/wrappers/collect_expert_demos.sh`) replaces upstream's per-env Open3D loop
+  ([[decisions/0015 Vectorized point cloud reproduces Open3D's fixed triangles]]).
+  - Checked on the live task against upstream (`dml.sim.check_imagined_pc`, run
+    `20261121-002351-check_imagined_pc_v3`): same distribution of robot points per point, same touch
+    points; 0.84 ms per call against 260 ms.
+  - On `b4090`: 1,347 env-steps/s without the RGB camera (upstream loop: 198), 942 with it at 1,024
+    envs. The paper's 5.12 M demonstrations take about 1.1 h ([[experiments/Experiment Plan]], step 3).
+  - Trap found: Open3D's `sample_points_uniformly` gives each of a link's 8 points a fixed triangle; an
+    area-uniform version failed the live check.
+  - `process_robot_pc`'s short per-env loop was not touched; rendering now limits the camera runs.
 
 ## Implementation Status
 
 - **Tests:** CPU suites green (`tests/` under Python 3.8 and 3.11; `infra/tests`).
+  `tests/test_imagined_pc.py`'s Open3D comparisons skip on this Mac (Open3D won't load next to torch) and
+  pass on instances (`pip install pytest` first; the image has none).
 - **Run on a GPU and checked:**
   - policy camera at the depth camera's pose, created in upstream's camera loop (`task.env.policyRgb`);
   - fixed colors (needed the upstream `color: False` fix);
-  - `dml.stages.camera_cost` in both modes ([[decisions/0010 RGB camera at the depth camera's pose]]).
+  - `dml.stages.camera_cost` in both modes ([[decisions/0010 RGB camera at the depth camera's pose]]);
+  - `vectorImaginedPc` (`dml.sim.check_imagined_pc`) and `evaluate` with `driver=expert_v2`.
 - **Written and tested on CPU only, never run on a GPU:**
   - `collect` kinds `images` (half the envs at the policy pose, `cameras=pretrain_mixed`) and `paired`
     (`dml.sim.record.record_paired`, `dml.sim.depth_policy.DepthPolicy`);
@@ -69,8 +56,8 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
   - `probe` (kinds `policy`, `depth`, `encoder`).
 - **Configs:** `driver/expert_v1|expert_v2|rgb|depth_policy_v1`, `depth/depth_policy_v1`,
   `task/axis_x_pc`, `cameras/policy|pretrain_mixed`, `teachers/dinov2|dinov2_da`; `policy:`, `probe:`,
-  `camera_cost:`, `colors:` in `config.yaml`. `expert_v2.yaml` still points at the training run's
-  `x-axis.pth`; `depth_policy_v1` points at a model that doesn't exist yet. The old `exp/R1|D2p|V5.yaml`
+  `camera_cost:`, `colors:` in `config.yaml`. `expert_v2.yaml` reads `pretrained/expert-v2`;
+  `depth_policy_v1` points at a model that doesn't exist yet. The old `exp/R1|D2p|V5.yaml`
   are not renamed.
 - **Not written:** the report (tables and figures from `metrics.json`); experiment configs under the
   new names (`exp/`).
@@ -86,33 +73,32 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Instances and budget
 
-- **`b4090`** (61551222; RTX 4090, Ryzen 9 9950X3D, $0.451/hr): training `expert-v2`; stops itself.
-- **`work`** (61611896; RTX 3090, i7-12700KF, power-capped at 250 W, $0.311/hr): **stopped** at 17:07
-  UTC; its disk is kept (holds `expert-v1`'s `x-axis.pth`). Restart with `gpu start work` or rent anew.
+- **`b4090`** (61551222; RTX 4090, Ryzen 9 9950X3D, $0.451/hr): **running, idle** (00:32 UTC
+  2026-11-21). Holds `pretrained/expert-v2` and the training run. Nothing will stop it by itself: stop
+  it (`gpu stop b4090`) or queue the next work with `--stop-instance`.
+- **`work`** (61611896; RTX 3090, i7-12700KF, power-capped at 250 W, $0.311/hr): **stopped**; disk kept.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
   team). The owner should check the personal account in the console.
-- **Spent (Vast team):** $11.41 of the $50; $38.59 credit left (checked 17:15 UTC). About $2.40 of it
-  was `work` sitting idle after a queue started without `--stop-instance`.
+- **Spent (Vast team):** $14.99 of the $50; $35.01 credit left (`vastai show user`, 00:30 UTC
+  2026-11-21). `expert-v2` training cost about $7.
 
 ## Open Questions
 
 In blocking order ([[project/Open Questions]]):
 
-1. Recording speed in point-cloud mode, and therefore the sizes of `expert-demos` and `paired-data`.
-2. When to stop `expert-v2` (checkpoint evaluations).
-3. Whether upstream BC gives a good enough depth policy.
-4. The 3D-summary loss weight.
+1. Whether upstream BC gives a good enough depth policy.
+2. Sizes of `expert-demos` and `paired-data`: speed is solved; disk (about 20 KB per transition) is now
+   the limit.
+3. The 3D-summary loss weight.
 
 ## Next Actions
 
-1. **User decides whether to stop `expert-v2` early** (evaluated above; done, and $0.10). To evaluate
-   later epochs: `infra/smoke/eval_teacher_ckpt.sh 20261120-082510-train_expert-v2_s0 <EPOCH>
-   'evaluate.overrides=["task.env.hideObjectRot=True"]'` in a `queue --stop-instance` job file. Not
-   every hundredth epoch has a periodic checkpoint (6,000 is missing).
-2. **Check the vectorized point cloud on a GPU:** run `tests/test_imagined_pc.py` with the image's
-   Open3D; then compare upstream and `vectorImaginedPc=True` on the live task (per-link point means and
-   spreads, touch-point boxes, the 808-point observation); then rerun
-   `dml.stages.camera_cost task=axis_x_pc` with the flag. If it holds, add the flag to `task/axis_x_pc`.
-3. **When `expert-v2` is final:** promote it to `pretrained/expert-v2`, then run step 4 (`expert-demos`
-   on the training shapes with the wrapper) and step 5 (depth policy BC) on the same machine. Dry-run
-   `collect kind=paired`, `evaluate driver.kind=depth|rgb` and the wrappers on a small env count first.
+1. **Step 4, `expert-demos`, on `b4090`** (the expert is already there; record and train on one machine).
+   First a dry run of `dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth
+   <name> 0 1 task.env.hideObjectRot=True` (one file, 51,200 transitions) to check the upstream path
+   with `++task.env.vectorImaginedPc=True` and the file format.
+   - **Disk trap:** `b4090` has a 60 GB disk (59 GB free); the paper's 5.12 M transitions are about
+     100 GB as upstream's float32 `.pt` files. Decide with the user: fewer transitions (about 2.5 M fit),
+     a smaller storage format, or a new instance with a bigger disk (the expert is 7 MB in GCS).
+2. **Step 5, depth policy BC** on the same machine (`dml/wrappers/train_depth_policy.sh`).
+3. Dry-run `collect kind=paired`, `evaluate driver.kind=depth|rgb` on a small env count before steps 6–8.

@@ -389,8 +389,10 @@ mean actions, identity start, seed 0, `evaluate.overrides=["task.env.hideObjectR
 | 3,000 | `20261120-182515-eval_expert-v2_s0_ep3000` | 952.0 ± 386.0 | 42.1 ± 15.1 | 8.71 (7.99 / 8.94) | 12.5 | 75% | 2% | 24% / 0% / 2% |
 | 4,000 | `20261120-182657-eval_expert-v2_s0_ep4000` | 982.6 ± 406.1 | 41.8 ± 15.6 | 9.03 (8.88 / 9.08) | 12.9 | 73% | 2% | 25% / 1% / 2% |
 | 5,000 | `20261120-182841-eval_expert-v2_s0_ep5000` | 987.5 ± 431.3 | 40.8 ± 16.3 | 9.08 (8.23 / 9.36) | 13.1 | 71% | 4% | 28% / 0% / 2% |
-| 7,000 | `20261120-183417-eval_expert-v2_s0_ep7000` | **1031.5 ± 408.7** | 42.6 ± 15.3 | 9.48 (8.47 / 9.81) | 13.4 | 78% | 3% | 22% / 0% / 1% |
-| 7,500 | `20261120-183758-eval_expert-v2_s0_ep7500` | 1031.3 ± 409.5 | **42.9 ± 15.1** | 9.46 (8.37 / 9.81) | 13.2 | 77% | 1% | 22% / 0% / 1% |
+| 7,000 | `20261120-183417-eval_expert-v2_s0_ep7000` | 1031.5 ± 408.7 | 42.6 ± 15.3 | 9.48 (8.47 / 9.81) | 13.4 | 78% | 3% | 22% / 0% / 1% |
+| 7,500 | `20261120-183758-eval_expert-v2_s0_ep7500` | 1031.3 ± 409.5 | 42.9 ± 15.1 | 9.46 (8.37 / 9.81) | 13.2 | 77% | 1% | 22% / 0% / 1% |
+| 10,000 | `20261121-000419-eval_expert-v2_s0_ep10000` | 1102.2 ± 360.5 | 44.3 ± 13.3 | 10.15 (9.51 / 10.36) | 13.4 | 81% | 6% | 17% / 2% / 1% |
+| 12,000 | `20261121-000529-eval_expert-v2_s0_ep12000` | **1112.4 ± 365.4** | **44.8 ± 13.6** | **10.17 (9.23 / 10.47)** | 13.0 | 85% | 4% | 14% / 2% / 0% |
 
 (Paper, teacher, x axis: CRR 985.9 ± 174.1, TTF 45.1 ± 2.6 s. Its ± is over 3 trained policies; ours
 is over episodes, so the spreads are not comparable.) `20261120-183229-eval_expert-v2_s0_ep6000` failed:
@@ -407,3 +409,16 @@ rl_games wrote no periodic checkpoint at epoch 6,000 (5,900 and 6,100 exist).
 - At epoch 1,300 the full run scores 746.5 against 512.2 for the 1,300-epoch fix-test run with the same
   settings. One seed each; not investigated.
 - **Cost:** about $0.10 (`work`, 18:20–18:40 UTC; stopped by the queue).
+
+**Stopped early and promoted (2026-11-21).** The user stopped training at epoch 12,081 (00:03 UTC; it
+had run on while the first results were reported). Epochs 10,000 and 12,000 were then evaluated on
+`b4090` the same way (rows above): +71 CRR from 7,500 to 10,000, so the run was still improving after
+the first look, then +10 from 10,000 to 12,000, within one standard error.
+
+- **`expert-v2` = epoch 12,000**, promoted to `pretrained/expert-v2/model.pth` with `PROVENANCE.json`
+  (`data push expert-v2 --pretrained`); `dml/cfg/driver/expert_v2.yaml` reads it.
+- Check through the config (`driver=expert_v2`, so `hideObjectRot` comes from `driver.upstream`):
+  `20261121-000820-eval_expert-v2_promoted_s0`, CRR 1106.2 ± 366.5, TTF 44.5 ± 13.6 s, close to the
+  epoch-12,000 run as repeated evaluations of one checkpoint have been.
+- Against the paper: CRR 1.13× its 985.9, TTF 44.8 against 45.1 ± 2.6 s. One trained policy, not 3.
+- **Training cost:** about 15.6 h on `b4090` at $0.451/hr, about $7.

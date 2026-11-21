@@ -21,7 +21,7 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | # | Step | Produces | Needs | Status |
 | --- | --- | --- | --- | --- |
 | 1 | Check how well expert training uses the machine | settings for step 2 | — | done 2026-11-20 |
-| 2 | Retrain the expert | `expert-v2` | 1 | training (run `20261120-082510-train_expert-v2_s0`) |
+| 2 | Retrain the expert | `expert-v2` | 1 | done 2026-11-21: epoch 12,000 of run `20261120-082510-train_expert-v2_s0`, CRR 1112 (stopped early) |
 | 3 | Measure the RGB camera's cost | recording speed and size | — | measured; point-cloud mode too slow, vectorizing |
 | 4 | Record the expert's demonstrations | `expert-demos` | 2 | not started |
 | 5 | Train the depth policy | `depth-policy` | 4 | not started |
@@ -83,6 +83,8 @@ finishes.**
 - **Expected:** episodes last most of the 50 s, with many turns. The reward approaches the paper's
   985.9 per episode (`expert-v1`: 208).
 - **Produces:** `pretrained/expert-v2`.
+- **Result (2026-11-21, [[experiments/Expert]]):** stopped at epoch 12,081 by the user; epoch 12,000
+  promoted. CRR 1112.4, TTF 44.8 s, 10.2 turns per episode (held-out shapes 9.2).
 
 ### 3. Measure the RGB camera's cost
 
@@ -109,6 +111,21 @@ finishes.**
   - RGB is 150 KB raw per frame, about 23 KB with zlib, 20 KB as JPEG q95.
   - The point cloud is 19.4 KB in float32.
   - Upstream's per-env point-cloud loop is the bottleneck; it is being vectorized before steps 4 and 8.
+- **After vectorizing (2026-11-21, `b4090`: RTX 4090 with Ryzen 9 9950X3D; `driver=expert_v2`;
+  [[decisions/0015 Vectorized point cloud reproduces Open3D's fixed triangles]]):**
+
+  | Point clouds on (`task=axis_x_pc`) | Envs | Steps only | Capturing every step | Run |
+  | --- | --- | --- | --- | --- |
+  | upstream loop, no camera | 256 | 197.5 | — | `20261121-000948-cost_pc_n256_nocam_loop` |
+  | vectorized, no camera | 256 | 1,346.6 | — | `20261121-002557-cost_pc_n256_nocam_vec2` |
+  | vectorized | 256 | 844.1 | 827.8 | `20261121-002638-cost_pc_n256_cam_vec2` |
+  | vectorized | 1,024 | 948.3 | 942.1 | `20261121-002750-cost_pc_n1024_cam_vec2` |
+
+  - 6.8 times faster without the RGB camera. The paper's 5.12 M demonstrations (step 4, no RGB
+    camera) take about 1.1 h on `b4090`; the same number of paired steps with the camera about 1.5 h
+    at 1,024 envs.
+  - Rendering now limits the camera runs: 4 times the envs give 1.14 times the speed.
+  - GPU memory at 1,024 envs with the camera: 11.6 GB.
 
 ### 4. Record the expert's demonstrations (`expert-demos`)
 

@@ -5,27 +5,14 @@ Link evidence rather than copying it here.
 
 ## Active
 
-### How fast can point-cloud mode record? (steps 4, 5, 8)
+### How big can `expert-demos` and `paired-data` be? (steps 4, 8)
 
-- **Why it matters:** `expert-demos`, `paired-data` and the depth policy's evaluation all need the
-  depth policy's 808-point cloud. Recording speed sets the dataset sizes and days of GPU time.
-- **Evidence** (`20261120-09*-cost_camera_*`, RTX 3090 with i7-12700KF):
-  - 175 env-steps/s at 256 envs, 134 at 64. The RGB camera adds about 10% (159).
-  - Without point clouds, 1,957 at 256 envs and 5,866 at 1,024.
-  - The paper's 5.12 M demonstrations would take about 8 h.
-  - Cause: upstream's per-env Open3D loop in `fetch_imagined_pointcloud`.
-- **Planned:** vectorize it on the GPU (Current State has the spec), check it statistically against
-  upstream, re-measure.
-- **Storage:**
-  - upstream `.pt` files are about 20 KB per transition (float32 points), so 5.12 M is about 100 GB;
-  - RGB is about 23 KB per frame with zlib, 150 KB raw;
-  - downloads from GCS to Vast cost about $0.12/GB, so record and train on one machine.
-
-### When should `expert-v2` stop? (step 2)
-
-- Training reward has been about 900–1,000 since epoch ~3,700 of 20,100 (`expert-v1` ended at 205).
-- **What would resolve it:** paper-protocol evaluations of a few checkpoints (turns, CRR, survival). The
-  user decides on an early stop.
+- Speed is no longer the limit: point-cloud mode records 1,347 env-steps/s without the RGB camera and
+  942 with it at 1,024 envs on `b4090` ([[experiments/Experiment Plan]], step 3), so the paper's 5.12 M
+  demonstrations take about 1.1 h.
+- **Storage is:** upstream `.pt` files are about 20 KB per transition (float32 points), so 5.12 M is about
+  100 GB; RGB is about 23 KB per frame with zlib, 150 KB raw. Downloads from GCS to Vast cost about
+  $0.12/GB, so record and train on one machine, whose disk must hold the dataset.
 
 ### Does upstream's BC trainer give a good enough depth policy? (step 5)
 
@@ -48,6 +35,11 @@ Link evidence rather than copying it here.
   every run.
 
 ## Resolved
+
+- **Point-cloud recording speed:** upstream's per-env loop vectorized, equal in distribution, 6.8 times
+  faster ([[decisions/0015 Vectorized point cloud reproduces Open3D's fixed triangles]], 2026-11-21).
+- **When to stop `expert-v2`:** the user stopped it at epoch 12,081; epoch 12,000 is `expert-v2`
+  (CRR 1112.4 against the paper's 985.9; [[experiments/Expert]], 2026-11-21).
 
 - **RGB camera field of view and colors:** [[decisions/0010 RGB camera at the depth camera's pose]],
   settled details (2026-11-20).
