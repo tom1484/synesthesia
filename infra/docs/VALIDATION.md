@@ -253,6 +253,9 @@ Checked on the Mac first, then online on `dev`.
 - [x] **The pinned image on a fresh instance** (`r1`, `py38-cu121-8a9790f078a1`): `gpu launch` pulled
       it, installed Isaac Gym from GCS and synced the code. `gpu-check` passed: headless PhysX on the
       GPU, Vulkan, GCS reachable, W&B key accepted.
+- [x] `train stop` sent no Ctrl-C until 2026-11-21: `send-keys -t =<session>` is not a pane target
+      ("can't find pane"); fixed to `=<session>:`. Found stopping `expert-v2` on `b4090`, where the
+      queue's session was ended first to keep the instance up (`infra/GUIDE.md`, queue section).
 - [ ] Not exercised: a failing stop request (5 attempts, 60 s apart, `stop` says `failed`), and
       `--stop-instance` off Vast (refused at start when there is no `CONTAINER_ID`).
 

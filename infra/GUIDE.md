@@ -412,6 +412,10 @@ queue attach                          # watch the latest queue; detach with Ctrl
     when the run ends, but only at its next interval, so a run that ended shortly before the queue
     can lose it. Run `ckpt push RUN` first, or put the run in the queue (seen 2026-11-04).
   - For a single run, queue one job.
+- **Ending a `--stop-instance` queue early but keeping the instance:** end the queue's own session
+  first (`tmux kill-session -t =queue-<NAME>`), then `train stop RUN` and `ckpt auto RUN --stop`
+  and `ckpt push RUN`, which the queue would have done. The queue reads its options once, at start,
+  so they can't be changed while it runs. The run's own session is separate and keeps going.
 - Everything is recorded in `/workspace/runtime/queues/<NAME>/`: `log`; `runs.tsv`
   (run ID, exit code, upload result); `stop` (when the stop was requested, or why not).
 

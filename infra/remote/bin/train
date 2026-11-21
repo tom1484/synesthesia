@@ -34,7 +34,7 @@ case "${1:-}" in
   stop)
     run=$(resolve_run "${2:-latest}")
     is_running "$run" || die "run $run is not running"
-    tmux send-keys -t "=$(session_of "$run")" C-c
+    tmux send-keys -t "=$(session_of "$run"):" C-c   # a pane target: "=name" alone is not one
     log "sent Ctrl-C to $(session_of "$run")"
     exit 0 ;;
 esac
