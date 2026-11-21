@@ -11,6 +11,7 @@ import numpy as np
 import tempfile
 
 import torch
+from distillation.rl_pytorch.rl_pytorch.distill.compact_demos import load_demos  # dml
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.data.sampler import BatchSampler, SequentialSampler
@@ -431,11 +432,14 @@ class DistillWarmUpTrainer:
 
         batch = self.mini_batch_generator(self.num_mini_batches)
         teacher_obs_storage, teacher_actions_storage, teacher_sigmas_storage, teacher_pointcloud_storage = [], [], [], []
-        teacher_file_list = os.listdir(self.teacher_data_dir)
+        # dml: only demonstration files (a dataset directory also holds MANIFEST.json; a crashed write a .tmp)
+        teacher_file_list = sorted(f for f in os.listdir(self.teacher_data_dir)
+                                   if f.startswith("teacher_batch_") and f.endswith(".pt"))
         for idx_worker in range(self.mini_data_size):
             load_dir = os.path.join(self.teacher_data_dir, random.choice(teacher_file_list)) 
             print(load_dir)
-            teacher_obs_tmp, teacher_actions_tmp, teacher_sigmas_tmp, teacher_pointcloud_tmp = torch.load(load_dir) 
+            # dml: reads upstream's tuple files and the compact format (compact_demos.py) alike
+            teacher_obs_tmp, teacher_actions_tmp, teacher_sigmas_tmp, teacher_pointcloud_tmp = load_demos(load_dir)
             teacher_obs_storage.extend(teacher_obs_tmp.cpu())
             teacher_actions_storage.extend(teacher_actions_tmp.cpu())
             teacher_sigmas_storage.extend(teacher_sigmas_tmp.cpu())

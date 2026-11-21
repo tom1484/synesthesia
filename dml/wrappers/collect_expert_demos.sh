@@ -14,6 +14,8 @@
 # One iteration of 200 * FILES steps: distill_collect.py names files by the step index within an
 # iteration (teacher_batch_<worker>_<(i-199)/200>.pt), so several iterations would overwrite file 0.
 # The expert's own task options (expert-v2: task.env.hideObjectRot=True) go in the extra overrides.
+# Files are written in the compact format (compact_demos.py; decision 0016): DML_DEMO_FORMAT=compact-f16
+# by default; set it to compact-f32 for exact coordinates, or to empty for upstream's float32 tuples.
 # Example (train --name collect_expert-demos_w0 -- ...):
 #   dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth expert-demos-v1 0 40 \
 #       task.env.hideObjectRot=True
@@ -31,6 +33,7 @@ fi
 [ -f "$TEACHER" ] || { echo "no teacher checkpoint $TEACHER" >&2; exit 1; }
 TDIR=$(dirname "$TEACHER"); TNAME=$(basename "$TEACHER" .pth)
 cd "$HERE/../.."
+export DML_DEMO_FORMAT=${DML_DEMO_FORMAT-compact-f16}
 exec python ./isaacgymenvs/train_distillation.py headless=True \
   distill.teacher_data_dir="$OUT" distill.teacher_logdir="$TDIR" distill.teacher_resume="$TNAME" \
   task.env.legacy_obs=False distill.bc_training=collect \

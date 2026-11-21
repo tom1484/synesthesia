@@ -6,7 +6,7 @@
 #
 #   train_depth_policy.sh CKPT_DIR DATASET ITERATIONS [extra hydra overrides...]
 #
-#   DATASET     /workspace/datasets/<DATASET>, upstream-format teacher_batch_*.pt files
+#   DATASET     /workspace/datasets/<DATASET>, teacher_batch_*.pt files, upstream's or the compact format
 #   ITERATIONS  BC iterations; each loads 4 random files (204,800 transitions) and makes one pass of
 #               128 minibatches (distill_bc_warmup.py update). A checkpoint model_bc_<it>.pth every
 #               distill.learn.save_interval (50) iterations, and at the end.

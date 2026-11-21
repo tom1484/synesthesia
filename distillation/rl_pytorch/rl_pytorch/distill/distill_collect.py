@@ -10,6 +10,7 @@ import statistics
 from collections import deque
 
 import torch
+from distillation.rl_pytorch.rl_pytorch.distill.compact_demos import save_demos  # dml
 import torch.nn as nn
 import torch.optim as optim
 from torch.utils.tensorboard import SummaryWriter
@@ -388,7 +389,9 @@ class DistillCollector:
                         storage[key] = torch.stack(storage[key], dim=0)
                         print(storage[key].shape)
                     save_dir = os.path.join(self.teacher_data_dir, "teacher_batch_{}_{}.pt".format(self.worker_id, int((i-199)/200)))
-                    torch.save((storage['obs'], storage['actions'], storage['sigmas'], storage['pointcloud']), save_dir)  
+                    # dml: DML_DEMO_FORMAT=compact-f16|compact-f32 writes the compact format (compact_demos.py);
+                    # unset keeps upstream's torch.save of the tuple.
+                    save_demos(save_dir, storage['obs'], storage['actions'], storage['sigmas'], storage['pointcloud'])
                     storage = {'obs': [], 'actions': [], 'sigmas': [], 'pointcloud': []} 
                     reward_sum = []
                     episode_length = []
