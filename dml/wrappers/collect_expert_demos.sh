@@ -5,7 +5,7 @@
 #
 #   collect_expert_demos.sh TEACHER_PTH DATASET WORKER FILES [extra hydra overrides...]
 #
-#   TEACHER_PTH  the expert's rl_games checkpoint, e.g. /workspace/pretrained/expert-v2/x-axis.pth
+#   TEACHER_PTH  the expert's rl_games checkpoint, e.g. /workspace/pretrained/expert-v2/model.pth
 #   DATASET      /workspace/datasets/<DATASET>, e.g. expert-demos-v1 (created; must not hold this worker's files)
 #   WORKER       worker id; files are teacher_batch_<WORKER>_<k>.pt
 #   FILES        number of files; each is 200 steps x 256 envs = 51,200 transitions (the BC trainer
@@ -15,7 +15,7 @@
 # iteration (teacher_batch_<worker>_<(i-199)/200>.pt), so several iterations would overwrite file 0.
 # The expert's own task options (expert-v2: task.env.hideObjectRot=True) go in the extra overrides.
 # Example (train --name collect_expert-demos_w0 -- ...):
-#   dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/x-axis.pth expert-demos-v1 0 40 \
+#   dml/wrappers/collect_expert_demos.sh /workspace/pretrained/expert-v2/model.pth expert-demos-v1 0 40 \
 #       task.env.hideObjectRot=True
 set -euo pipefail
 TEACHER=${1:?usage: collect_expert_demos.sh TEACHER_PTH DATASET WORKER FILES [overrides...]}
