@@ -1,5 +1,6 @@
 """CPU smoke runs of the extract and train_encoder stages on synthetic data."""
 import json
+from pathlib import Path
 
 import numpy as np
 import pytest
@@ -62,6 +63,16 @@ def test_train_encoder_runs_and_resumes(workspace, tmp_path):
     assert np.isfinite(metrics["val/main"]) and np.isfinite(metrics["test/main"])
     encoder = torch.load(ckpt / "encoder.pth")
     assert encoder["arch"] == "vit_tiny" and "patch_embed.weight" in encoder["state_dict"]
+    # promoted as pretrained/<name>/encoder.pth, train_policy loads it (strictly) into an RGB policy
+    from omegaconf import OmegaConf
+    from dml.stages.train_policy import build_policy, init_encoder
+    (workspace / "pretrained" / "enc-x").mkdir(parents=True)
+    torch.save(encoder, workspace / "pretrained" / "enc-x" / "encoder.pth")
+    p = OmegaConf.merge(OmegaConf.load(Path(stage.__file__).parents[1] / "cfg" / "config.yaml").policy,
+                        {"encoder": "enc-x"})
+    policy = build_policy(p, 340, 22)
+    init_encoder(policy, p, type("R", (), {"log": lambda self, m: None})())
+    assert torch.equal(policy.encoder.state_dict()["patch_embed.weight"], encoder["state_dict"]["patch_embed.weight"])
 
     _main.main("train_encoder", stage.train_encoder, argv=argv[:2] + ["distill.epochs=2"] + argv[3:])
     resumed = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())

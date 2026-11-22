@@ -50,6 +50,10 @@ def init_encoder(model: RGBPolicy, p, run: Run) -> Dict[str, str]:
         return {"encoder": p.encoder}
     path = pretrained_dir(p.encoder) / "encoder.pth"
     state = torch.load(path, map_location="cpu")
+    if "state_dict" in state:  # train_encoder's encoder.pth: the ViT alone, with its arch
+        if state.get("arch") != p.arch:
+            raise ValueError(f"{path} is a {state.get('arch')} encoder; set policy.arch={state.get('arch')}")
+        state = {f"encoder.{k}": v for k, v in state["state_dict"].items()}
     load_encoder_weights(model, state.get("model", state))
     run.log(f"encoder weights from {path}")
     return {"encoder": p.encoder, "encoder_file": str(path)}
