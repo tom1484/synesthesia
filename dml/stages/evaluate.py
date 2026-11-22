@@ -40,6 +40,9 @@ def evaluate(run: Run) -> None:
     extra = []
     if kind == "rgb":  # the student observation, and a graphics device for the policy camera
         extra = ["task.env.is_distillation=True", "++task.enableCameraSensors=True"]
+        if "task.env.legacy_obs=False" in cfg.task.upstream:  # task=axis_x_pc, as paired-data was recorded:
+            from dml.sim.cameras import policy_rgb_overrides  # upstream's camera loop creates the policy camera
+            extra += policy_rgb_overrides(cfg.cameras)
     upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + extra + list(e.overrides))
     task = make_task(upstream)
