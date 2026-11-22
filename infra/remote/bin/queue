@@ -142,7 +142,7 @@ done
 [ $# = 1 ] || die "Usage: queue [--name NAME] [--ckpt-auto SECS] [--stop-instance] JOBFILE"
 JOBFILE=$1
 [ -f "$JOBFILE" ] || die "no job file $JOBFILE"
-[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "--name may only contain letters, digits, '.', '_' and '-'"
+[[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die "--name may only contain letters, digits, '_' and '-' (tmux turns '.' into '_' in session names)"
 [ -z "$AUTO" ] || [[ "$AUTO" =~ ^[0-9]+$ ]] || die "--ckpt-auto takes whole seconds"
 
 # Check every job before starting any.
@@ -150,7 +150,7 @@ njobs=0
 while IFS= read -r line; do
   mapfile -d '' -t words < <(split_words "$line")   # a split error shows up as an empty line
   [ ${#words[@]} -ge 2 ] || die "job line needs a run name and a command: $line"
-  [[ "${words[0]}" =~ ^[A-Za-z0-9._-]+$ ]] || die "run name may only contain letters, digits, '.', '_' and '-': ${words[0]}"
+  [[ "${words[0]}" =~ ^[A-Za-z0-9_-]+$ ]] || die "run name may only contain letters, digits, '_' and '-' (tmux turns '.' into '_'): ${words[0]}"
   njobs=$((njobs + 1))
 done < <(job_lines "$JOBFILE")
 [ $njobs -gt 0 ] || die "no jobs in $JOBFILE"

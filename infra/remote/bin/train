@@ -54,7 +54,7 @@ while [ $# -gt 0 ]; do
   esac
 done
 [ $# -gt 0 ] || die "no command given. Usage: train [--name NAME] [--ckpt-auto SECS] -- CMD [ARGS...]"
-[[ "$NAME" =~ ^[A-Za-z0-9._-]+$ ]] || die "--name may only contain letters, digits, '.', '_' and '-'"
+[[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die "--name may only contain letters, digits, '_' and '-' (tmux turns '.' into '_' in session names)"
 [ -n "$(ls -A "$PROJECT_DIR" 2>/dev/null)" ] || die "$PROJECT_DIR is empty. Run 'gpu sync-up ${MLINFRA_ALIAS:-<alias>}' locally first."
 
 RUN_ID="$(date -u +%Y%m%d-%H%M%S)-$NAME"
