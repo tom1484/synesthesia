@@ -51,6 +51,7 @@ camera_cost:         # dml.stages.camera_cost: recording speed and size with the
 
 policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper Plan 2.4)
   dataset: paired-data-v1
+  input: rgb         # rgb | pointcloud (the matched-budget depth control: the depth policy's PointNet, decision 0017)
   encoder: none      # none (enc-none) | random-frozen (enc-random-frozen) | a pretrained encoder's name
   freeze: false      # Experiment 3: keep the encoder fixed (compression, fusion, actor still train)
   target: act        # act | act-3d

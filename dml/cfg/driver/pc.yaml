@@ -1,0 +1,8 @@
+# The matched-budget depth control (decision 0017): a dml.stages.train_policy checkpoint trained with
+# policy.input=pointcloud. Set `run` on the command line (driver=pc driver.run=<RUN_ID>); needs task=axis_x_pc.
+kind: pc
+name: pc-control
+run: null
+checkpoint: best.pth
+stochastic: false
+upstream: []

@@ -35,7 +35,10 @@ from dml.stages.train_encoder import save_atomic
 from dml.tracking import Tracker
 
 
-def build_policy(p, obs_dim: int, num_actions: int) -> RGBPolicy:
+def build_policy(p, obs_dim: int, num_actions: int):
+    if p.get("input", "rgb") == "pointcloud":  # the matched-budget depth control (decision 0017)
+        from dml.policies.pointcloud import PointCloudPolicy
+        return PointCloudPolicy(obs_dim, num_actions, action_units=tuple(p.action_units))
     return RGBPolicy(obs_dim, num_actions, arch=p.arch, image_size=p.image_size, patch_size=p.patch_size,
                      token_dim=p.token_dim, fusion_hidden=p.fusion_hidden, action_units=tuple(p.action_units))
 
@@ -66,12 +69,15 @@ def train_policy(run: Run) -> None:
     use_summary = p.target == "act-3d"
 
     recording = dataset_dir(p.dataset)
-    data = {s: PairedDataset(recording, s) for s in ("train", "val")}
+    pc_input = p.get("input", "rgb") == "pointcloud"
+    if pc_input and (p.encoder != "none" or p.freeze):
+        raise ValueError("policy.input=pointcloud trains the depth policy's PointNet: use policy.encoder=none, freeze=false")
+    data = {s: PairedDataset(recording, s, "pointcloud" if pc_input else "rgb") for s in ("train", "val")}
     obs_dim = data["train"].data.fields["student_obs"]["shape"][0]
     num_actions = data["train"].data.fields["action"]["shape"][0]
     model = build_policy(p, obs_dim, num_actions)
     inputs = {"paired": {"dataset": p.dataset, "manifest_digest": manifest_digest(recording)},
-              **init_encoder(model, p, run)}
+              **({} if pc_input else init_encoder(model, p, run))}
     if p.freeze:
         model.freeze_encoder()
 
@@ -83,7 +89,7 @@ def train_policy(run: Run) -> None:
     model.to(device)
     run.write_inputs(inputs)
     n_train = sum(q.numel() for q in model.parameters() if q.requires_grad)
-    run.log(f"RGB policy: {n_train / 1e6:.2f} M trainable parameters; target {p.target}"
+    run.log(f"{'point-cloud control' if pc_input else 'RGB policy'}: {n_train / 1e6:.2f} M trainable parameters; target {p.target}"
             f"{f' (summary weight {p.summary_weight})' if use_summary else ''}; encoder {p.encoder}"
             f"{' frozen' if p.freeze else ''}; train {len(data['train'])}, val {len(data['val'])}")
 

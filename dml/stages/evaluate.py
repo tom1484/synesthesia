@@ -72,6 +72,9 @@ def evaluate(run: Run) -> None:
         driver = RGBDriver(task, rig, policy_checkpoint(cfg.driver))
         run.log(f"policy camera {cam.width}x{cam.height}, fov {cam.fov}, shift {cam.shift_m} m, "
                 f"turn {cam.turn_deg} deg")
+    elif kind == "pc":  # the matched-budget depth control; needs task=axis_x_pc
+        from dml.sim.driver import PointCloudDriver
+        driver = PointCloudDriver(task, policy_checkpoint(cfg.driver))
     else:
         raise ValueError(f"driver.kind {kind!r}")
     run.log(f"{task.num_envs} episodes of up to {task.max_episode_length} steps, "

@@ -54,6 +54,27 @@ class PolicyDriver:
         return torch.clamp(res["actions"] if self.stochastic else res["mus"], -1.0, 1.0)
 
 
+class PointCloudDriver:
+    """Run the matched-budget depth control (a train_policy checkpoint with policy.input=pointcloud) in the
+    task: it reads the task's 808-point cloud (task=axis_x_pc) and student observation, like the depth policy."""
+
+    def __init__(self, task: Any, checkpoint: Path):
+        from dml.policies.pointcloud import PointCloudPolicy
+        state = torch.load(str(checkpoint), map_location="cpu")
+        assert state["policy"].get("input") == "pointcloud", "not a point-cloud control checkpoint"
+        self.model = PointCloudPolicy(state["obs_dim"], state["num_actions"],
+                                      action_units=tuple(state["policy"]["action_units"]))
+        self.model.load_state_dict(state["model"])
+        self.model.to(task.rl_device).eval()
+        self.last_fused = None
+
+    @torch.no_grad()
+    def act(self, obs) -> torch.Tensor:
+        out = self.model(obs["pointcloud"], obs["student_obs"])
+        self.last_fused = out["fused"]
+        return torch.clamp(out["mu"], -1.0, 1.0)
+
+
 class RGBDriver:
     """Run an RGB-and-touch policy (a dml.stages.train_policy checkpoint) in the task: each step renders
     the policy camera (`rig`, placed and colored by the caller) and reads the student observation, which

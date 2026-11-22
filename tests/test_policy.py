@@ -85,3 +85,34 @@ def test_probe_stage_on_depth_summaries(workspace, tmp_path):
                                             "probe.test_dataset=pdh"])
     metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
     assert set(metrics["probes"]) == {"object_pos", "object_rot6", "object_minus_fingertips"}
+
+
+def test_pointcloud_control_matches_upstream_padding_and_shapes():
+    from dml.policies.pointcloud import PADDING_XYZ, PointCloudPolicy, fill_padding
+    torch.manual_seed(0)
+    cloud = torch.randn(3, 808, 6)
+    cloud[0, 10, 0] = PADDING_XYZ[0][0]          # one coordinate matches: upstream replaces the point
+    cloud[1, 20:25, :3] = torch.tensor(PADDING_XYZ[1])
+    want = cloud.clone()
+    for i in range(3):                           # distill_bc_warmup.py's loop
+        for v in PADDING_XYZ:
+            rows = torch.where(want[i, :, :3] == torch.tensor(v))[0]
+            want[i][rows] = want[i, 0, :].clone()
+    assert torch.equal(fill_padding(cloud), want)
+    model = PointCloudPolicy(obs_dim=12, num_actions=5, action_units=(32, 16, 16))
+    out = model(cloud.half(), torch.randn(3, 12))
+    assert out["mu"].shape == (3, 5) and out["fused"].shape == (3, 256)
+
+
+def test_train_policy_pointcloud_control(workspace, tmp_path):
+    from dml.stages import _main, train_policy as stage
+    make_paired(workspace / "datasets" / "pdc", pointcloud=True)
+    argv = ["device=cpu", "policy.dataset=pdc", "policy.input=pointcloud", "policy.target=act",
+            "policy.action_units=[32,16,16]", "policy.batch_size=4", "policy.num_workers=0",
+            "policy.amp=none", "policy.log_every=1", "policy.epochs=1"]
+    _main.main("train_policy", stage.train_policy, argv=argv)
+    state = torch.load(tmp_path / "ckpt" / "last.pth", map_location="cpu")
+    assert state["policy"]["input"] == "pointcloud" and "local_mlp.0.weight" in state["model"]
+    with pytest.raises(ValueError):              # the RGB-only dataset has no clouds
+        make_paired(workspace / "datasets" / "pdn")
+        _main.main("train_policy", stage.train_policy, argv=[a.replace("=pdc", "=pdn") for a in argv])

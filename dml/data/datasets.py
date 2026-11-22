@@ -51,22 +51,28 @@ class DistillDataset(Dataset):
 class PairedDataset(Dataset):
     """One split of a paired-data recording (schema PAIRED): what an RGB policy trains on.
 
-    Items: rgb uint8 (H, W, 3), student_obs float32, action float32, summary float32 (256,).
+    Items: rgb uint8 (H, W, 3) (or, with input_field="pointcloud", the stored float16 (808, 6) cloud
+    under the same key "rgb"), student_obs float32, action float32, summary float32 (256,).
     The summary stays unnormalized here; the trainer normalizes it with train-split statistics.
     """
 
     FIELDS = ("rgb", "student_obs", "action", "summary")
 
-    def __init__(self, recording: Path, split: str):
+    def __init__(self, recording: Path, split: str, input_field: str = "rgb"):
         self.data = ShardReader(recording)
         self.indices = load_splits(recording)[split]
+        if input_field not in self.data.fields:
+            raise ValueError(f"{recording} has no {input_field!r} field (record with collect.store_pointcloud=true)")
+        self.input_field = input_field
 
     def __len__(self) -> int:
         return len(self.indices)
 
     def __getitem__(self, k: int) -> Dict[str, torch.Tensor]:
         i = int(self.indices[k])
-        return {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in self.FIELDS}
+        item = {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in self.FIELDS[1:]}
+        item["rgb"] = torch.from_numpy(np.array(self.data.get(self.input_field, i)))
+        return item
 
     def field_stats(self, field: str, max_samples: int = 200_000, seed: int = 0) -> Tuple[np.ndarray, np.ndarray]:
         """Per-dimension mean and std of a vector field over (a sample of) this split."""
