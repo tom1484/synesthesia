@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-21 17:50 UTC
+Updated: 2026-11-22 06:35 UTC
 
 ## Current Objective
 
@@ -16,38 +16,18 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
-- **Step 4 done: `expert-demos-v1`**, 5,120,000 transitions in 100 compact files (32.7 GB) on `rec` and in
-  GCS (`datasets/expert-demos-v1`, with `MANIFEST.json`); every file decoded and checked
-  ([[experiments/Experiment Plan]], step 4).
-- **Step 5 done: `pretrained/depth-policy-v1`** = iteration 5,000 of run
-  `20261121-065727-train_depth-policy-v1_s0` (CRR 852.8, 7.83 turns, held-out 6.42; 77% of `expert-v2`),
-  promoted 2026-11-21 at the user's request ([[experiments/Depth policy]]).
-- **Dry runs on a GPU, all exit 0** (with the 2-iteration smoke checkpoint
-  `20261121-013132-bc_smoke_compact_vec/model_bc_2.pth`):
-  - `evaluate driver=depth_policy_v1 task=axis_x_pc` (`20261121-032548-eval_depth_dryrun`, 16 episodes,
-    CRR −90.8 as expected of an untrained policy);
-  - `collect collect.kind=paired` (`20261121-032725-collect_paired_dryrun`, 160 images with point clouds
-    in `/workspace/datasets/paired-dryrun` on `rec`; contents not inspected yet).
-- Infra race seen: two `--stop-instance` queues finishing within seconds; the first stopped the instance
-  before the second recorded its exit and last upload (pushed by hand afterwards). Known limitation in
-  infra/GUIDE.md; for parallel workers, use one queue per worker but `--stop-instance` on only the last.
-- **Step 2 done: `expert-v2` = epoch 12,000** of run `20261120-082510-train_expert-v2_s0`, stopped early by
-  the user at epoch 12,081 (00:03 UTC 2026-11-21). Promoted to `pretrained/expert-v2/model.pth` (in GCS,
-  with `PROVENANCE.json`); `driver=expert_v2` reads it.
-  - Paper protocol: CRR 1112.4 ± 365.4, TTF 44.8 s, 10.2 turns (held-out shapes 9.2, training 10.5),
-    against the paper's 985.9 and 45.1 s. Reproduced through the config: 1106.2
-    ([[experiments/Expert]], "`expert-v2` checkpoint evaluation").
-- **Point-cloud recording is no longer the blocker.** `task.env.vectorImaginedPc` (on in `task/axis_x_pc`
-  and `dml/wrappers/collect_expert_demos.sh`) replaces upstream's per-env Open3D loop
-  ([[decisions/0015 Vectorized point cloud reproduces Open3D's fixed triangles]]).
-  - Checked on the live task against upstream (`dml.sim.check_imagined_pc`, run
-    `20261121-002351-check_imagined_pc_v3`): same distribution of robot points per point, same touch
-    points; 0.84 ms per call against 260 ms.
-  - On `b4090`: 1,347 env-steps/s without the RGB camera (upstream loop: 198), 942 with it at 1,024
-    envs. The paper's 5.12 M demonstrations take about 1.1 h ([[experiments/Experiment Plan]], step 3).
-  - Trap found: Open3D's `sample_points_uniformly` gives each of a link's 8 points a fixed triangle; an
-    area-uniform version failed the live check.
-  - `process_robot_pc`'s short per-env loop was not touched; rendering now limits the camera runs.
+Steps 1–5 and 8 are done: `expert-v2`, `expert-demos-v1`, `depth-policy-v1` (CRR 853, 77% of the expert),
+`paired-data-v1` (640 k) and `paired-data-heldout-v1` (20 k), all in GCS. Step 9 starts from a 10-policy
+table ([[decisions/0017 Starting policy table, recording noise and a matched-budget depth control]]).
+
+On `x4090` (started 06:27 UTC 2026-11-22):
+- **Queue `step6`:** `pretrain-images-v1` (100,096 images, all 16 shapes, `cameras=pretrain_mixed`,
+  `expert-v2` driving), then `extract` with `teachers=dinov2_da` (`python-feat`).
+- **Queue `policies-a`:** policies #1 `train_rgb_none_act_s0` and #10 `train_pc-control_act_s0`, which
+  need neither an encoder nor the `act-3d` weight.
+
+Then: step 7 (`enc-dino`, `enc-dino-da`, `enc-dino-da-vits`); the `act-3d` weight sweep with `enc-dino`;
+policies #2–#9; evaluations (step 10).
 
 ## Implementation Status
 
@@ -119,6 +99,8 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. Step 8 (`paired-data`): propose its size from the disk and recording speed; regenerate and inspect a
-   paired dry run on the machine that will record it.
-2. Report stage (`dml/report`): tables and figures from `metrics.json`; CPU only.
+1. Watch `step6` and `policies-a`; read #1 and #10's validation losses; evaluate both (`driver=rgb` /
+   `driver=pc`, `task=axis_x_pc`, 500 episodes). `driver.kind=pc` has not run on a GPU yet.
+2. Step 7 on `x4090` once features exist; check the train_encoder settings against the pilot first.
+3. The `act-3d` weight sweep (`enc-dino`, a few weights, short runs), then policies #2–#9.
+4. Keep `x4090` running between steps (two lost GPUs); push every new dataset or model to GCS.

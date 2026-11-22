@@ -25,9 +25,9 @@ says how. Names follow the paper plan's Appendix A; old labels map to them in
 | 3 | Measure the RGB camera's cost | recording speed and size | — | measured; point-cloud mode too slow, vectorizing |
 | 4 | Record the expert's demonstrations | `expert-demos` | 2 | done 2026-11-21: `expert-demos-v1`, 5.12 M transitions, compact-f16, 32.7 GB (on `rec` and in GCS) |
 | 5 | Train the depth policy | `depth-policy` | 4 | done 2026-11-21: `pretrained/depth-policy-v1` = BC iteration 5,000, CRR 853 ([[experiments/Depth policy]]) |
-| 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | not started |
+| 6 | Record pretraining images and vision-model features | `pretrain-images` + feature caches | 2, 3 | running on `x4090` (`pretrain-images-v1`, 100 k) |
 | 7 | Pretrain the encoders | `enc-dino`, `enc-dino-da`, `enc-dino-da-vits` | 6 | not started |
-| 8 | Record paired data | `paired-data` | 3, 5 | not started |
+| 8 | Record paired data | `paired-data` | 3, 5 | done 2026-11-22: `paired-data-v1` (640 k, training shapes) and `paired-data-heldout-v1` (20 k), with point clouds, in GCS |
 | 9 | Train the RGB policies | 26 policies | 7, 8 | not started |
 | 10 | Evaluate and analyze | the paper's tables and figures | 5, 9 | not started |
 
@@ -205,6 +205,13 @@ finishes.**
   - the depth policy's tactile points are sampled at random each step, so its 3D summary is stored as
     recorded, not recomputed.
 - **Size:** as large as step 3's measurements and the disk allow.
+- **Result (2026-11-22):** `paired-data-v1`: 640,000 samples (256 envs × 2,500 frames, one every 8
+  steps), training shapes, `expert-v2`'s action noise ([[decisions/0017 Starting policy table, recording noise and a matched-budget depth control]]),
+  point clouds stored; 104 GB; split 608,782 train / 31,218 val. Run
+  `20261122-001039-collect_paired-data-v1` recorded everything, then crashed reading it back for the
+  split (open-file limit, 625 shards); `splits.json` was written afterwards with the same functions, and
+  the reader is fixed (`39f638a`). `paired-data-heldout-v1`: 20,480 samples on the 4 held-out shapes
+  (`20261122-030554-…`). Both pushed to GCS and checked file for file.
 - **Measured (2026-11-21, `x4090`: RTX 4090, EPYC 7402P):**
   - Recording (`20261121-232120-collect_paired-timing`, 256 envs, a frame every 8 steps, training
     shapes): 484 env-steps/s with the RGB camera, the point cloud and the depth policy, so about 60
@@ -236,6 +243,10 @@ finishes.**
   | 5. Encoder size | `enc-dino-da-vits` | `act`, `act-3d` | fine-tuned | 1 | 2 |
 
 - **Names:** for example `rgb_dino-da_act-3d` trained with seed 1 is run `train_rgb_dino-da_act-3d_s1`.
+- **Starting table (2026-11-22, [[decisions/0017 Starting policy table, recording noise and a matched-budget depth control]]):**
+  the full table above stays the goal if time allows; first these 10, seed 0, on `paired-data-v1`:
+  Experiment 2's 6 cells; DINOv2 + Depth Anything frozen with `act` and `act-3d`; ViT-Small with
+  `act-3d`; and the matched-budget depth control (`policy.input=pointcloud`, `act`).
 - **Measured training speed (2026-11-21, `x4090`, `paired-timing`, 3 epochs, `act-3d`, bf16, batch 256):**
   ViT-Tiny fine-tuned 5.15 s per epoch of 20,480 samples (about 4,000 samples/s; run
   `20261121-232801-time_rgb_vitt_ft`), ViT-Tiny frozen 2.4 s (8,500/s; `20261121-233044-time_rgb_vitt_frozen2`),
