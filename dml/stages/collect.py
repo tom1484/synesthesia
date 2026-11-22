@@ -88,7 +88,8 @@ def collect(run: Run) -> None:
         from dml.sim.depth_policy import DepthPolicy
         if cfg.cameras.get("kind") != "policy":
             raise ValueError("paired data uses the policy camera; set cameras=policy")
-        depth = DepthPolicy(upstream, task, policy_checkpoint(cfg.depth), stochastic=cfg.depth.stochastic)
+        depth = DepthPolicy(upstream, task, policy_checkpoint(cfg.depth), stochastic=cfg.depth.stochastic,
+                            action_sigma=cfg.depth.get("action_sigma"))
         inputs = {"depth": driver_inputs(cfg.depth)}
         cam_pos, cam_quat = policy_camera_poses(task.num_envs, cfg.cameras.shift_m, cfg.cameras.turn_deg,
                                                 np.random.default_rng(cfg.cameras.shift_seed))

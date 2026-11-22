@@ -12,7 +12,7 @@ student's weights and its input normalization.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict
+from typing import Any, Dict, Optional, Sequence
 
 import isaacgym  # noqa: F401  (before torch)
 import torch
@@ -41,7 +41,8 @@ def fill_padding(pointcloud: torch.Tensor) -> torch.Tensor:
 
 
 class DepthPolicy:
-    def __init__(self, cfg: DictConfig, task: Any, checkpoint: Path, stochastic: bool = True):
+    def __init__(self, cfg: DictConfig, task: Any, checkpoint: Path, stochastic: bool = True,
+                 action_sigma: Optional[Sequence[float]] = None):
         params = omegaconf_to_dict(cfg.train.params)
         network = model_builder.ModelBuilder().load(params)
         obs_dim = task.num_student_obs
@@ -57,6 +58,13 @@ class DepthPolicy:
         self.model.load_state_dict(state["model"])
         self.model.eval()
         self.stochastic = stochastic
+        # BC never trains the policy's log-std (it stays 0: sigma 1.0 on every action), so sampling with
+        # it is close to random. action_sigma replaces it with fixed per-action standard deviations
+        # (dml/cfg/depth/depth_policy_v1.yaml: expert-v2's learned ones; knowledge/decisions/0017).
+        self.action_sigma = None if action_sigma is None else torch.tensor(
+            list(action_sigma), dtype=torch.float32, device=task.rl_device)
+        if self.action_sigma is not None:
+            assert self.action_sigma.shape == (task.num_actions,), self.action_sigma.shape
         self._summary: Dict[str, torch.Tensor] = {}
         self.model.a2c_network.pc_encoder.register_forward_hook(
             lambda module, inputs, output: self._summary.__setitem__("pc", output[0]))
@@ -67,8 +75,14 @@ class DepthPolicy:
         mean, clamped to [-1, 1]), mus, sigmas and the 256-number 3D summary."""
         x = {"obs": obs["student_obs"], "pointcloud": fill_padding(obs["pointcloud"])}
         res = self.model({"is_train": False, "prev_actions": None, "obs": x, "rnn_states": None})
-        actions = res["actions"] if self.stochastic else res["mus"]
-        return {"actions": torch.clamp(actions, -1.0, 1.0), "mus": res["mus"], "sigmas": res["sigmas"],
+        sigmas = res["sigmas"] if self.action_sigma is None else self.action_sigma.expand_as(res["mus"])
+        if not self.stochastic:
+            actions = res["mus"]
+        elif self.action_sigma is None:
+            actions = res["actions"]
+        else:
+            actions = res["mus"] + sigmas * torch.randn_like(res["mus"])
+        return {"actions": torch.clamp(actions, -1.0, 1.0), "mus": res["mus"], "sigmas": sigmas,
                 "summary": self._summary.pop("pc")}
 
     def act(self, obs: Dict[str, torch.Tensor]) -> torch.Tensor:
