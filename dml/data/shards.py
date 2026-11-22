@@ -132,6 +132,18 @@ class ShardWriter:
         return manifest
 
 
+def raise_open_file_limit() -> None:
+    """Raise this process's soft open-file limit to its hard limit (Unix). Random access keeps one memory
+    map, and so one file descriptor, per (shard, field) in use; paired-data-v1 has 625 shards."""
+    try:
+        import resource
+        soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+        if hard == resource.RLIM_INFINITY or hard > soft:
+            resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))
+    except (ImportError, ValueError, OSError):
+        pass
+
+
 class ShardReader:
     """Random access to a finished dataset. Arrays are memory-mapped lazily, per process."""
 
@@ -142,6 +154,7 @@ class ShardReader:
         counts = [s["count"] for s in self.manifest["shards"]]
         self.starts = np.concatenate([[0], np.cumsum(counts)]).astype(np.int64)
         self._maps: Dict[Tuple[int, str], np.ndarray] = {}
+        raise_open_file_limit()
 
     def __len__(self) -> int:
         return self.count
@@ -184,7 +197,13 @@ class ShardReader:
         for s in range(len(self.manifest["shards"])):
             lo, hi = max(start, self.starts[s]), min(stop, self.starts[s + 1])
             if lo < hi:
-                parts.append(self.shard_array(s, field)[lo - self.starts[s]:hi - self.starts[s]])
+                # a bulk read copies and lets the map go: caching every shard's map would hold one file
+                # descriptor per (shard, field), past the usual limit of 1,024 on a large dataset
+                path = self.root / self.manifest["shards"][s]["dir"] / (field + ".npy")
+                arr = self._maps.get((s, field))
+                arr = np.load(path, mmap_mode="r") if arr is None else arr
+                parts.append(np.array(arr[lo - self.starts[s]:hi - self.starts[s]]))
+                del arr
         if not parts:
             spec = self.fields[field]
             return np.zeros((0, *spec["shape"]), dtype=spec["dtype"])

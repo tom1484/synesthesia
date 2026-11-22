@@ -80,3 +80,19 @@ def test_distill_dataset_checks_cache_source(tmp_path):
     other = make_recording(tmp_path / "other", frames=3)
     with pytest.raises(ValueError):
         DistillDataset(other, {"t": cache}, "train")
+
+
+
+def test_bulk_read_keeps_no_maps_and_raises_file_limit(tmp_path):
+    """A bulk read must not hold a map (a file descriptor) per shard: paired-data-v1's 625 shards ran
+    past the open-file limit of 1,024 when collect read it back."""
+    import resource
+    root = make_recording(tmp_path / "rec", frames=6, shard_size=3)
+    r = ShardReader(root)
+    assert len(r.manifest["shards"]) > 1
+    whole = r.read("env_id")
+    assert len(whole) == r.count and r._maps == {}
+    assert np.array_equal(whole[2:7], r.read("env_id", 2, 7))
+    assert r.get("env_id", 5) == whole[5] and len(r._maps) == 1  # random access still caches
+    soft, hard = resource.getrlimit(resource.RLIMIT_NOFILE)
+    assert soft == hard or hard == resource.RLIM_INFINITY
