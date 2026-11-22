@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-22 06:35 UTC
+Updated: 2026-11-22 08:15 UTC
 
 ## Current Objective
 
@@ -20,13 +20,19 @@ Steps 1–5 and 8 are done: `expert-v2`, `expert-demos-v1`, `depth-policy-v1` (C
 `paired-data-v1` (640 k) and `paired-data-heldout-v1` (20 k), all in GCS. Step 9 starts from a 10-policy
 table ([[decisions/0017 Starting policy table, recording noise and a matched-budget depth control]]).
 
-On `x4090` (started 06:27 UTC 2026-11-22):
-- **Queue `step6`:** `pretrain-images-v1` (100,096 images, all 16 shapes, `cameras=pretrain_mixed`,
-  `expert-v2` driving), then `extract` with `teachers=dinov2_da` (`python-feat`).
-- **Queue `policies-a`:** policies #1 `train_rgb_none_act_s0` and #10 `train_pc-control_act_s0`, which
-  need neither an encoder nor the `act-3d` weight.
+Step 6 done (`pretrain-images-v1`, 100,096 images; caches `.dinov2-l14`, `.depth-anything-v2-l`).
+Policies #1 `train_rgb_none_act_s0` (val bc 0.0472) and #10 `train_pc-control_act_s0` (0.53 M parameters,
+val bc 0.0955) trained. Overnight on `x4090` (from 08:10 UTC 2026-11-22), tmux `night`
+(`/workspace/night.sh`, log `/workspace/night.log`):
+- **Running:** queue `step7` (30 epochs each; `enc-dino` done, loss 0.125); evals
+  `20261122-080420-eval_rgb_none_act_s0` (`driver=rgb`) and `20261122-080909-eval_pc-control_act_s0`
+  (`driver=pc`), 500 episodes, `task=axis_x_pc`.
+- **Then, automatically:** promote the step 7 encoders to `pretrained/<enc-name>/encoder.pth`, push the
+  evals, every dataset and every pretrained model to GCS (`/workspace/push_all.sh`), and stop the instance
+  (queue `final --stop-instance`). Check `night.log` and `queues/final/` when it is restarted; the encoders
+  have no probe checks yet.
 
-Then: step 7 (`enc-dino`, `enc-dino-da`, `enc-dino-da-vits`); the `act-3d` weight sweep with `enc-dino`;
+Then: encoder probes; the `act-3d` weight sweep with `enc-dino`;
 policies #2–#9; evaluations (step 10).
 
 ## Implementation Status
