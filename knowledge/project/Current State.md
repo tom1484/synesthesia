@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-22 09:20 UTC
+Updated: 2026-11-22 19:40 UTC
 
 ## Current Objective
 
@@ -30,13 +30,21 @@ actions, `task=axis_x_pc`):
 | depth policy (`depth-policy-v1`) | | 853 | | |
 | #1 RGB, no pretraining, `act` (`20261122-080420-eval_rgb_none_act_s0`) | 0.0472 | 819 (504) | 7.54 | 0.38 / 0.05 / 0.57 |
 | #10 point-cloud control, `act` (`20261122-080909-eval_pc-control_act_s0`) | 0.0955 | 733 (509) | 6.74 | 0.45 / 0.07 / 0.48 |
+| #3 RGB, `enc-dino`, `act` (`20261122-181310-eval_rgb_dino_act_s0`) | 0.0487 | 802 | 7.37 | 0.40 / 0.06 / 0.55 |
 
-Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` stopped
-(exited) at about 09:15 UTC 2026-11-22; restarting it may find its GPU taken, so plan to rent fresh and
-`data pull` if so.
+`act-3d` weight: 0.3 ([[decisions/0018 act-3d summary weight 0.3]]; the sweep's four weights are within
+noise of each other). The control's pipeline is verified: the depth policy's own weights in
+`PointCloudPolicy` reproduce its 3D summary exactly and reach val BC 0.0056 (with upstream's ±5 clamp on
+the normalized observation; 0.50 without it, which only matters for the depth policy's own statistics).
 
-Then: encoder probes; the `act-3d` weight sweep with `enc-dino`;
-policies #2–#9; evaluations (step 10).
+On `x4090` (restarted 16:37 UTC 2026-11-22), queues `policies-b2` (#5 `rgb_dino-da_act_s0`, #7
+`rgb_dino-da-frozen_act_s0`, each then evaluated) and `policies-c` (#2, #4, #6, #8, #9 with `act-3d`,
+weight 0.3, each then evaluated; #9 needs `policy.arch=vit_small`). Run and queue names may not contain
+'.' (`0d6915f`).
+
+Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` was stopped overnight and restarted with its GPU.
+
+Then: encoder probes; evaluations (step 10).
 
 ## Implementation Status
 
