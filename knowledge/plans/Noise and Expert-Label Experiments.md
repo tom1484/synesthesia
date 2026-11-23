@@ -1,6 +1,7 @@
 # Noise and Expert-Label Experiments
 
 Status: **approved by the user 2026-11-23** ("go with the recommendations"; credit will be added as needed).
+**Running** from 16:50 UTC 2026-11-23 (code `fbbb462`); see Progress at the end.
 Runs on `x4090` (RTX 4090, $0.51/hr) alongside the seed runs. Costs are GPU-hours at that rate; the GPU
 is the bottleneck, so running jobs side by side saves wall time, not money.
 
@@ -92,3 +93,27 @@ Credit on 2026-11-23 10:30 UTC: $8.20. **About $7 more credit is needed** ($15 w
 
 GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
 (13 camera evals ran out of memory with 3 simulators + 1 training).
+
+## Progress
+
+- **Code (`fbbb462`):** `collect.labels=expert` (smoke `paired-expert-smoke`, 96 samples, ok);
+  `dml/noise.py` (pure torch; `noise:` block in `dml/cfg/config.yaml`; hooks: upstream
+  `fetch_camera_observations` and `RgbRig.capture`; metrics variant `noise=<kind>-level<n>`);
+  `tests/test_noise.py` (12) and the full suite (99) pass on `x4090`.
+- **GPU check** (`/workspace/noise_frames.py`, frames in the session scratchpad): the object sits at a
+  median 0.49 m from the camera. Occlusion leaves 512 / 407 / 239 unique camera points (of 512) at 10 /
+  30 / 50%. **Pixel dropout leaves all 512**: farthest-point sampling picks 512 from thousands of
+  in-box pixels, so dropout barely changes the depth policy's input. That is a property of the point
+  cloud pipeline, worth reporting, not a bug. Depth-noise levels raised to 5 / 10 / 20 mm at 0.5 m,
+  since upstream already trains with about 3 mm (0.6% multiplicative).
+- **A:** the first try failed (`driver.run` must be `+driver.run` for the depth driver); rerunning as
+  queue `depth-early2` (`eval_depth_it{50,100,250}b`, plus `eval_depth_it5000b_dml` to check the dml
+  evaluator reproduces 852.8).
+- **Queues** (16:50 UTC): `work` (wait for `depth-early2`; record `paired-expert-v1` and
+  `paired-expert-heldout-v1`; noise evals, half; wait for `expert-train`; E evals and half their noise
+  evals), `noise-b` (wait for `seeds`; the other halves), `expert-train` (wait for the held-out
+  recording's MANIFEST, up to 10 h; E1, E5, E10). Job files: `/workspace/{work,noise-b,expert-train}.jobs`.
+- **Auto-stop:** tmux `final-stop` runs `/workspace/final_stop_dyn.sh`, which waits for every queue
+  listed in `/workspace/stop_wait.txt` (re-read every 2 min) and then stops the instance.
+- **Disk:** deleted local copies already in GCS (sizes matched): `pretrain-images-v1.dinov2-l14`,
+  `paired-noise-test`, `paired-timing`; and `paired-expert-smoke`. 172 GB free.
