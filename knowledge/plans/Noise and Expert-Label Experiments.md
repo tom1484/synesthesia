@@ -117,3 +117,31 @@ GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
   listed in `/workspace/stop_wait.txt` (re-read every 2 min) and then stops the instance.
 - **Disk:** deleted local copies already in GCS (sizes matched): `pretrain-images-v1.dinov2-l14`,
   `paired-noise-test`, `paired-timing`; and `paired-expert-smoke`. 172 GB free.
+
+### Update 2026-11-23 17:45 UTC (user approved: "Keep those eval and training")
+
+- **A results** (dml evaluator, 500 episodes, mean actions, seed 0; CRR overall / training shapes /
+  held-out shapes):
+
+  | Depth-policy checkpoint | Samples seen | CRR | Training shapes | Held-out shapes |
+  | --- | --- | --- | --- | --- |
+  | iteration 50 | 10.2 M | 424.4 ± 19.1 | 419.0 | 440.9 |
+  | iteration 100 | 20.5 M | 406.8 ± 19.7 | 417.0 | 375.6 |
+  | iteration 250 | 51 M | 528.8 ± 21.8 | 535.5 | 508.4 |
+  | iteration 5,000 (`depth-policy-v1`) | 1.02 B | 829.7 ± 22.1 | 881.0 | 672.3 |
+
+  At the RGB students' budget (12.2 M samples, about iteration 60), copying the expert gives CRR about
+  410–425; the RGB students copying the depth policy reach 770–820 at the same budget. Copying the
+  expert is much harder, which supports the hypothesis behind C. The dml evaluator's 829.7 for
+  iteration 5,000 agrees with upstream's 852.8 within noise (difference about 0.7 SE).
+- **Noise design revised:** random dropout barely reaches the depth policy (about 1,075 of 6,912 depth
+  pixels fall in upstream's crop box; FPS keeps 512; a max-pooled point network ignores repeats). Main
+  shared mask is now **blobs** (clustered holes, radius 0.03 of the view width, about 2 cm at 0.5 m;
+  10/30/50% coverage, fresh every frame); occlusion stays; random dropout is secondary at
+  10/30/50/80/95% (unique camera points at 80%: 228, at 95%: 57). Commit `77fc594`.
+- **Evaluations now:** 14 conditions per policy (blobs 3, occlusion 3, own-sensor 3, dropout 5) ×
+  7 policies = 98; E policies: 6 plain + 3 × 14 = 42 noise. 146 in all, in queues `noise-a` (after
+  `record`) and `noise-b2` (after `seeds`), main comparisons first. The earlier `work` and `noise-b`
+  queues were stopped before running anything; `record` holds the two expert recordings.
+- **Infra fix (`2a12c2f`):** `queue ls`/`run_active` looked up tmux sessions with `=name`, which
+  `list-panes` resolves by prefix; now `=name:`.
