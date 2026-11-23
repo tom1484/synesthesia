@@ -1,0 +1,94 @@
+# Noise and Expert-Label Experiments
+
+Status: **approved by the user 2026-11-23** ("go with the recommendations"; credit will be added as needed).
+Runs on `x4090` (RTX 4090, $0.51/hr) alongside the seed runs. Costs are GPU-hours at that rate; the GPU
+is the bottleneck, so running jobs side by side saves wall time, not money.
+
+Two questions:
+- **A/C: does pretraining matter when the target is harder?** The RGB students copy the depth policy, a
+  target computed from the same view (nearly realizable). The depth policy itself copied `expert-v2`,
+  which sees privileged state. Train RGB students on `expert-v2`'s actions instead.
+- **B: tolerance to perception noise**, RGB students against the depth policy, under corruptions that
+  are comparable across the two sensors.
+
+## A. Depth policy at the RGB students' budget (cheap baseline, first)
+
+The students see 608,782 × 20 = 12.2 M samples; the depth policy saw 204,800 per BC iteration, so the
+students' budget is about iteration 60. Evaluate `model_bc_50.pth` (10.2 M), `model_bc_100.pth` (20.5 M)
+and `model_bc_250.pth` (51 M) of run `20261121-065727-train_depth-policy-v1_s0` with the usual protocol
+(500 episodes, mean actions, seed 0); 500 and up are already measured (CRR 609 at 500).
+Caveat: the depth policy's budget came from 5.12 M distinct transitions, the students' from 640 k.
+
+**Cost:** 3 evals, about 0.5 h, **$0.25**.
+
+## C. RGB students trained on the expert's actions
+
+1. **Code:** `collect.labels: depth | expert` for `collect.kind=paired`. With `expert`, `expert-v2`
+   drives with its own sampled actions (as `expert-demos-v1` was recorded) and the label is its mean
+   action; the depth policy still records its 3D summary, and the point cloud is stored
+   (`store_pointcloud=true`) so the point-cloud control can train on the same samples. Test on CPU,
+   smoke on the GPU.
+2. **Record** `paired-expert-v1` (training shapes, same size and settings as `paired-data-v1`, 640 k)
+   and `paired-expert-heldout-v1` (held-out shapes, 20 k, for held-out BC tracking). About 3.5 h.
+   Disk: about 107 GB; the instance has 119 GB free, so first delete local copies already in GCS (sizes
+   checked): `pretrain-images-v1.dinov2-l14` (53 GB; only encoder training used it), `paired-noise-test`,
+   `paired-timing`.
+3. **Train** (20 epochs, seed 0, held-out tracking, `save_epochs=[10]`):
+   - E1: no encoder, `act` (as #1);
+   - E5: `enc-dino-da`, `act` (as #5);
+   - E10: point-cloud control, `act` (as #10).
+   About 3.5 h.
+4. **Evaluate** the three (and epoch 10 of each), about 1.2 h.
+
+**Reading:** E5 − E1 against #5 − #1 (−15 on depth labels) tests "pretraining matters when the target
+is harder"; E10 against E1/E5 compares the modalities on the same expert data. One seed: a gap needs to
+exceed about 65 (2 SE of a difference) to count.
+
+**Cost:** about 8.2 h, **$4.20**.
+
+## B. Perception noise
+
+Only the depth camera's points are perception; the 168 robot points (from joint angles) and 128 touch
+points stay clean, as the RGB policy's proprioception does. The two cameras share a pose
+([[decisions/0010 RGB camera at the depth camera's pose]]), so their pixels correspond.
+
+1. **Shared masks (main comparison):** the same corruption, defined in normalized image coordinates
+   and applied to both images. A dropped depth pixel becomes background (its point is cropped away);
+   a dropped RGB pixel becomes black.
+   - pixel dropout: 10, 30, 50% of pixels;
+   - occluding rectangles: 10, 30, 50% of the image area.
+2. **Each sensor's own noise (secondary, two panels, not head-to-head):** 3 levels each.
+   - depth: distance-dependent Gaussian error (σ = k·z², RealSense-like), plus edge dropout and
+     quantization;
+   - RGB: Gaussian pixel noise with brightness and colour jitter, plus blur.
+3. **Code:** a `noise` config group read by `evaluate`; the depth hook in upstream's
+   `fetch_camera_observations` (`# dml:`), the RGB hook in our camera rig. Test on CPU, check a few
+   rendered frames on the GPU.
+4. **Evaluate:** the depth policy and #1–#6, 9 conditions each: 63 evals, about 6 h. Then E1, E5 and
+   E10: 27 evals, about 2.6 h.
+
+**Cost:** about 9 h, **$4.50**.
+
+## Totals
+
+| Item | GPU time | Cost |
+| --- | --- | --- |
+| A. Depth checkpoints at matched budget | 0.5 h | $0.25 |
+| C. Expert-label record, train, evaluate | 8.2 h | $4.20 |
+| B. Noise evaluations (63 + 27) | 8.6 h | $4.40 |
+| Smoke tests and slack | 1 h | $0.50 |
+| **New work** | **about 18 h** | **about $9.40** |
+| Seeds 1–2 (already running) | about 11 h | about $5.60 |
+
+Credit on 2026-11-23 10:30 UTC: $8.20. **About $7 more credit is needed** ($15 with margin).
+
+## Order
+
+1. A now (queued beside the seeds).
+2. C's code, then the recording (the longest chain), beside the seeds.
+3. B's code while the recording runs; then the noise evals.
+4. C's trainings and evals; then E1/E5/E10 under noise.
+5. Push everything to GCS, stop the instance (`final-stop` must wait for the new queues).
+
+GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
+(13 camera evals ran out of memory with 3 simulators + 1 training).
