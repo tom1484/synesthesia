@@ -63,6 +63,24 @@ evaluates seeds 1 and 2 of #1–#6 (`*-train_rgb_<cell>_s<seed>`, ~14 h); queue 
 `train_rgb_dino_act-ho_s0`. tmux `final-stop` (`/workspace/final_stop2.sh`) waits for `overfit`, `seeds`, `cam-redo`, then
 stops the instance. Run and queue names may not contain '.' (`0d6915f`).
 
+Seeds 0–2 of #1–#6 (queue `seeds` done 21:19 UTC 2026-11-23; evaluation seed 0, 500 episodes each;
+mean ± standard error over the 3 seeds; training / held-out shapes are 3-seed means):
+
+| # | Policy | Seed 0 / 1 / 2 | Mean | Training shapes | Held-out shapes |
+| --- | --- | --- | --- | --- | --- |
+| 1 | no encoder, `act` | 819 / 792 / 850 | 820.3 ± 16.7 | 853.7 | 717.7 |
+| 2 | no encoder, `act-3d` | 812 / 804 / 788 | 801.6 ± 7.2 | 835.2 | 698.6 |
+| 3 | `enc-dino`, `act` | 802 / 818 / 786 | 802.1 ± 9.3 | 828.0 | 722.7 |
+| 4 | `enc-dino`, `act-3d` | 771 / 790 / 834 | 798.2 ± 18.9 | 837.5 | 677.6 |
+| 5 | `enc-dino-da`, `act` | 804 / 828 / 810 | 813.9 ± 7.1 | 843.9 | 722.2 |
+| 6 | `enc-dino-da`, `act-3d` | 812 / 810 / 815 | 812.2 ± 1.6 | 836.0 | 739.4 |
+
+All six lie within 22 of each other, inside about 1.5 standard errors: with the depth policy as the
+target, neither pretrained encoders nor `act-3d` change CRR. One cell's seeds spread up to 63 (#4), so
+single-seed gaps of that size are noise. Copying the depth policy is easy at this budget (the depth policy
+copying the expert reaches only ~410–425 at the same 12 M samples;
+[[plans/Noise and Expert-Label Experiments]]), which motivates the expert-label runs.
+
 Experiment 4 (camera shifts) results, CRR (change from unshifted), 500 episodes each, SE ~20:
 
 | Policy | Unshifted | 1 cm | 2 cm | 4 cm | 2° | 5° | 10° |
