@@ -23,7 +23,7 @@ def rgb_images(n=64, h=224, w=224, value=128):
     return torch.full((n, h, w, 3), value, dtype=torch.uint8)
 
 
-@pytest.mark.parametrize("level", [0, 1, 2])
+@pytest.mark.parametrize("level", [0, 1, 2, 3, 4])
 def test_dropout_fraction_matches_on_both_sensors(level):
     p = CFG.dropout_p[level]
     noise = make("dropout", level)
@@ -44,6 +44,22 @@ def test_occlusion_covers_the_area_of_the_depth_view(level):
     band = (224 - 168) // 2  # the square image's rows outside the 4:3 depth view
     assert not lost[:, :band].any() and not lost[:, -band:].any()
     assert abs(lost[:, band:-band].float().mean().item() - a) < 0.02
+
+
+@pytest.mark.parametrize("level", [0, 1, 2])
+def test_blobs_cover_the_area_in_clusters_on_both_sensors(level):
+    a = CFG.blob_area[level]
+    noise = make("blobs", level, n=128)
+    lost = noise.depth(depth_images(128)) == 0
+    assert abs(lost.float().mean().item() - a) < 0.04
+    # clustered: a lost pixel's right-hand neighbor is far more often lost than chance
+    both = (lost[:, :, :-1] & lost[:, :, 1:]).float().mean() / lost[:, :, :-1].float().mean()
+    assert both > 0.8
+    r = noise.rgb(rgb_images(128)).sum(-1) == 0
+    band = (224 - 168) // 2
+    assert not r[:, :band].any() and not r[:, -band:].any()
+    assert abs(r[:, band:-band].float().mean().item() - a) < 0.04
+    assert not torch.equal(noise.depth(depth_images(128)) == 0, lost)  # fresh every frame
 
 
 def test_occlusion_holds_for_an_episode_and_changes_on_reset():
@@ -93,6 +109,6 @@ def test_blur_keeps_constant_images():
 def test_none_is_identity_and_levels_are_checked():
     assert make("none").rgb(rgb_images()).equal(rgb_images())
     with pytest.raises(ValueError):
-        make("dropout", level=3).depth(depth_images())
+        make("dropout", level=5).depth(depth_images())
     with pytest.raises(ValueError):
         make("fog")

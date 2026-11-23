@@ -7,14 +7,20 @@ One object, attached to the task as `task.dml_noise`, corrupts both sensors' ima
 
 Kinds (`noise.kind`), each with a `level` (index into the per-kind level lists below):
 - `dropout`: each pixel is lost independently with probability p, fresh every frame;
+- `blobs`: clustered holes, discs of radius `blob_radius` (fraction of the view's width) placed at
+  random until they cover a fraction a of the depth camera's view on average, fresh every frame;
 - `occlude`: one rectangle covering a fraction a of the depth camera's view, fixed for an episode;
 - `depth_sensor`: depth error growing with distance squared, lost pixels on depth edges, quantization;
 - `rgb_sensor`: per-episode brightness and per-channel gain, blur, per-pixel Gaussian noise.
 
-`dropout` and `occlude` are the shared masks: the same distribution in the depth camera's normalized
+`dropout`, `blobs` and `occlude` are the shared masks: the same distribution in the depth camera's normalized
 view for both sensors. The two cameras share a pose and horizontal field of view (decision 0010); the
 square RGB image covers the 4:3 depth view in its middle rows, plus a band above and below that the
-depth camera does not see. Rectangles are drawn in the shared view; dropout applies to every pixel.
+depth camera does not see. Blobs and rectangles are drawn in the shared view; dropout applies to every
+pixel. Random dropout barely reaches the depth policy: of about 1,075 pixels inside upstream's crop box,
+farthest-point sampling keeps 512, and a max-pooled point network ignores repeats, so evenly thinned
+points still trace the same surfaces. Blobs remove whole patches of surface, which sampling cannot
+recover.
 A lost depth pixel reads 0 (no return), which puts its point at the camera, outside upstream's crop
 box, so it is dropped; a lost RGB pixel is black.
 
@@ -27,7 +33,7 @@ from typing import Any, Optional, Tuple
 
 import torch
 
-KINDS = ("none", "dropout", "occlude", "depth_sensor", "rgb_sensor")
+KINDS = ("none", "dropout", "blobs", "occlude", "depth_sensor", "rgb_sensor")
 
 
 class PerceptionNoise:
@@ -93,6 +99,25 @@ class PerceptionNoise:
         inside_v = (v[None, :] >= rects[:, 1:2]) & (v[None, :] < rects[:, 3:4])
         return inside_v[:, :, None] & inside_u[:, None, :]
 
+    def _blob_mask(self, height: int, width: int, row0: float, rows: float) -> torch.Tensor:
+        """(n, H, W) True inside any of this frame's discs. Positions in the shared view, distances in
+        units of its width (the view is rows / width tall); the disc count gives an expected coverage
+        of blob_area for overlapping discs, 1 - exp(-k pi r^2 / view area)."""
+        r, area = float(self.cfg.blob_radius), self._pick("blob_area")
+        aspect = rows / width
+        k = max(1, int(round(-math.log(1 - area) * aspect / (math.pi * r * r))))
+        cu = self._rand(self.n, k)
+        cv = self._rand(self.n, k) * aspect
+        u = (torch.arange(width, device=self.device) + 0.5) / width
+        v = (torch.arange(height, device=self.device) + 0.5 - row0) / width
+        mask = torch.zeros(self.n, height, width, dtype=torch.bool, device=self.device)
+        for j in range(k):
+            du = u[None, None, :] - cu[:, j, None, None]
+            dv = v[None, :, None] - cv[:, j, None, None]
+            mask |= du * du + dv * dv < r * r
+        inside_view = (v >= 0) & (v < aspect)
+        return mask & inside_view[None, :, None]
+
     # -- hooks ---------------------------------------------------------------------------------------
     def depth(self, depth: torch.Tensor, progress: Optional[torch.Tensor] = None) -> torch.Tensor:
         """Upstream's depth images (n, H, W): Isaac Gym's negative distances along the view axis."""
@@ -102,6 +127,8 @@ class PerceptionNoise:
         n, h, w = out.shape
         if self.kind == "dropout":
             out[self._rand(n, h, w) < self._pick("dropout_p")] = 0.0
+        elif self.kind == "blobs":
+            out[self._blob_mask(h, w, 0.0, float(h))] = 0.0
         elif self.kind == "occlude":
             out[self._rect_mask(self._rectangles("depth", progress), h, w, 0.0, float(h))] = 0.0
         elif self.kind == "depth_sensor":
@@ -133,6 +160,11 @@ class PerceptionNoise:
         if self.kind == "dropout":
             out = rgb.clone()
             out[self._rand(n, h, w) < self._pick("dropout_p")] = 0
+            return out
+        if self.kind == "blobs":
+            rows = w * depth_aspect
+            out = rgb.clone()
+            out[self._blob_mask(h, w, (h - rows) / 2, rows)] = 0
             return out
         if self.kind == "occlude":
             rows = w * depth_aspect  # same focal length: the depth view's rows in this image

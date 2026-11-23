@@ -34,12 +34,14 @@ collect:
   labels: depth      # paired data: depth (the depth policy drives and labels) | expert (`driver` drives and labels)
 
 # Perception noise at evaluation (dml.noise; plan: Noise and Expert-Label Experiments). kind: none |
-# dropout | occlude (shared masks, both sensors) | depth_sensor | rgb_sensor; level indexes the lists.
+# dropout | blobs | occlude (shared masks, both sensors) | depth_sensor | rgb_sensor; level indexes the lists.
 noise:
   kind: none
   level: 0
   seed: 0
-  dropout_p: [0.1, 0.3, 0.5]          # dropout: probability a pixel is lost, every frame
+  dropout_p: [0.1, 0.3, 0.5, 0.8, 0.95]  # dropout: probability a pixel is lost, every frame
+  blob_area: [0.1, 0.3, 0.5]          # blobs: expected fraction of the depth view in holes, every frame
+  blob_radius: 0.03                   # blobs: disc radius, fraction of the view width (about 2 cm at 0.5 m)
   occlude_area: [0.1, 0.3, 0.5]       # occlude: one rectangle per episode, fraction of the depth view
   depth_ref_m: 0.5                    # depth_sensor: sigma = depth_sigma_m * (z / depth_ref_m)^2
   depth_sigma_m: [0.005, 0.01, 0.02]     # upstream trains with ~3 mm (0.6% of 0.5 m)
