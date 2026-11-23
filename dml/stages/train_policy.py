@@ -77,6 +77,8 @@ def train_policy(run: Run) -> None:
     if pc_input and (p.encoder != "none" or p.freeze):
         raise ValueError("policy.input=pointcloud trains the depth policy's PointNet: use policy.encoder=none, freeze=false")
     data = {s: PairedDataset(recording, s, "pointcloud" if pc_input else "rgb") for s in ("train", "val")}
+    if p.get("heldout_dataset"):  # the held-out shapes' recording (its test split), validated every epoch too
+        data["heldout"] = PairedDataset(dataset_dir(p.heldout_dataset), "test", "pointcloud" if pc_input else "rgb")
     obs_dim = data["train"].data.fields["student_obs"]["shape"][0]
     num_actions = data["train"].data.fields["action"]["shape"][0]
     model = build_policy(p, obs_dim, num_actions)
@@ -95,13 +97,15 @@ def train_policy(run: Run) -> None:
     n_train = sum(q.numel() for q in model.parameters() if q.requires_grad)
     run.log(f"{'point-cloud control' if pc_input else 'RGB policy'}: {n_train / 1e6:.2f} M trainable parameters; target {p.target}"
             f"{f' (summary weight {p.summary_weight})' if use_summary else ''}; encoder {p.encoder}"
-            f"{' frozen' if p.freeze else ''}; train {len(data['train'])}, val {len(data['val'])}")
+            f"{' frozen' if p.freeze else ''}; train {len(data['train'])}, val {len(data['val'])}"
+            + (f", held-out {len(data['heldout'])}" if "heldout" in data else ""))
 
     workers = int(p.num_workers)
     args = dict(batch_size=p.batch_size, num_workers=workers, pin_memory=device.type == "cuda",
                 persistent_workers=workers > 0)
     train_loader = DataLoader(data["train"], shuffle=True, drop_last=True, **args)
     val_loader = DataLoader(data["val"], shuffle=False, **args)
+    heldout_loader = DataLoader(data["heldout"], shuffle=False, **args) if "heldout" in data else None
 
     params = [q for q in model.parameters() if q.requires_grad]
     decay = [q for q in params if q.ndim > 1]
@@ -136,10 +140,10 @@ def train_policy(run: Run) -> None:
         return policy_loss(out, action, target, p.summary_weight if use_summary else 0.0)
 
     @torch.no_grad()
-    def validate() -> Dict[str, float]:
+    def validate(loader) -> Dict[str, float]:
         model.eval()
         sums, n = {}, 0
-        for batch in val_loader:
+        for batch in loader:
             losses = batch_losses(batch)
             b = len(batch["rgb"])
             for k, v in losses.items():
@@ -149,7 +153,7 @@ def train_policy(run: Run) -> None:
         return {k: v / max(n, 1) for k, v in sums.items()}
 
     model.train()
-    val = {}
+    val, heldout_curve = {}, []
     while epoch < p.epochs:
         for batch in train_loader:
             losses = batch_losses(batch)
@@ -164,9 +168,15 @@ def train_policy(run: Run) -> None:
                 logged["train/lr"] = scheduler.get_last_lr()[0]
                 tracker.scalars(logged, step)
         epoch += 1
-        val = validate()
+        val = validate(val_loader)
         tracker.scalars({f"val/{k}": v for k, v in val.items()}, step)
-        run.log(f"epoch {epoch}/{p.epochs}: val bc {val['bc']:.4f}, summary cos {val['summary_cos']:.4f}")
+        msg = f"epoch {epoch}/{p.epochs}: val bc {val['bc']:.4f}, summary cos {val['summary_cos']:.4f}"
+        if heldout_loader is not None:
+            held = validate(heldout_loader)
+            tracker.scalars({f"heldout/{k}": v for k, v in held.items()}, step)
+            heldout_curve.append({"epoch": epoch, **held})
+            msg += f"; held-out bc {held['bc']:.4f}, summary cos {held['summary_cos']:.4f}"
+        run.log(msg)
         state = {"model": model.state_dict(), "optimizer": optimizer.state_dict(),
                  "scheduler": scheduler.state_dict(), "epoch": epoch, "step": step,
                  "best": min(best, val["bc"]), "policy": OmegaConf.to_container(p, resolve=True),
@@ -176,8 +186,11 @@ def train_policy(run: Run) -> None:
             best = val["bc"]
             save_atomic(state, ckpt / "best.pth")
         save_atomic(state, ckpt / "last.pth")
+        if epoch in set(p.get("save_epochs") or []):
+            save_atomic(state, ckpt / f"epoch_{epoch}.pth")
     tracker.close()
-    run.write_metrics({"val": val, "best_val_bc": best, "epochs": epoch, "steps": step},
+    run.write_metrics({"val": val, "best_val_bc": best, "epochs": epoch, "steps": step,
+                       **({"heldout_curve": heldout_curve} if heldout_curve else {})},
                       variant=f"{p.encoder}{'-frozen' if p.freeze else ''}_{p.target}", split="val")
 
 

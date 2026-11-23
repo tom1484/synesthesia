@@ -51,15 +51,18 @@ def test_train_policy_runs_and_resumes(workspace, tmp_path, target, encoder, fre
     argv = ["device=cpu", "policy.dataset=pd", f"policy.target={target}", f"policy.encoder={encoder}",
             f"policy.freeze={freeze}", "policy.image_size=32", "policy.token_dim=4", "policy.fusion_hidden=32",
             "policy.action_units=[32,16,16]", "policy.batch_size=4", "policy.num_workers=0",
-            "policy.amp=none", "policy.log_every=1", "policy.epochs=1"]
+            "policy.amp=none", "policy.log_every=1", "policy.heldout_dataset=pd", "policy.save_epochs=[1]",
+            "policy.epochs=1"]
     _main.main("train_policy", stage.train_policy, argv=argv)
     ckpt = tmp_path / "ckpt"
+    assert (ckpt / "epoch_1.pth").exists()
     state = torch.load(ckpt / "last.pth", map_location="cpu")
     assert state["epoch"] == 1 and state["obs_dim"] == 12 and state["num_actions"] == 5
     _main.main("train_policy", stage.train_policy, argv=argv[:-1] + ["policy.epochs=2"])
     assert torch.load(ckpt / "last.pth", map_location="cpu")["epoch"] == 2
     metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
     assert metrics["stage"] == "train_policy" and "bc" in metrics["val"]
+    assert [c["epoch"] for c in metrics["heldout_curve"]] == [2] and "bc" in metrics["heldout_curve"][0]
 
 
 def test_probes_recover_linear_geometry():

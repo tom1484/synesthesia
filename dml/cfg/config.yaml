@@ -63,6 +63,8 @@ policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper 
   fusion_hidden: 512
   action_units: [512, 256, 256]   # the depth policy's actor MLP
   epochs: 20
+  heldout_dataset: null  # e.g. paired-data-heldout-v1: also report BC on the held-out shapes every epoch
+  save_epochs: []        # also keep epoch_<n>.pth after these epochs (best.pth and last.pth always)
   batch_size: 256
   lr: 3.0e-4
   weight_decay: 0.01
