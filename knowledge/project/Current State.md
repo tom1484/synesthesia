@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-22 19:40 UTC
+Updated: 2026-11-23 02:00 UTC
 
 ## Current Objective
 
@@ -16,31 +16,45 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
-Steps 1–5 and 8 are done: `expert-v2`, `expert-demos-v1`, `depth-policy-v1` (CRR 853, 77% of the expert),
+Steps 1–9 are done (step 9 for the 10-policy starting table): `expert-v2`, `expert-demos-v1`, `depth-policy-v1` (CRR 853, 77% of the expert),
 `paired-data-v1` (640 k) and `paired-data-heldout-v1` (20 k), all in GCS. Step 9 starts from a 10-policy
 table ([[decisions/0017 Starting policy table, recording noise and a matched-budget depth control]]).
 
 Steps 6 and 7 done: `pretrain-images-v1` (100,096 images; caches `.dinov2-l14`, `.depth-anything-v2-l`);
 `enc-dino`, `enc-dino-da`, `enc-dino-da-vits` (30 epochs; best val loss 0.132, 0.080, 0.064) promoted to
-`pretrained/` and in GCS. Policies #1 and #10 trained and evaluated (500 episodes, all 16 shapes, mean
-actions, `task=axis_x_pc`):
+`pretrained/` and in GCS.
 
-| Policy | Val BC | CRR (std) | Turns | Ended: tilt / fall / timeout |
-| --- | --- | --- | --- | --- |
-| depth policy (`depth-policy-v1`) | | 853 | | |
-| #1 RGB, no pretraining, `act` (`20261122-080420-eval_rgb_none_act_s0`) | 0.0472 | 819 (504) | 7.54 | 0.38 / 0.05 / 0.57 |
-| #10 point-cloud control, `act` (`20261122-080909-eval_pc-control_act_s0`) | 0.0955 | 733 (509) | 6.74 | 0.45 / 0.07 / 0.48 |
-| #3 RGB, `enc-dino`, `act` (`20261122-181310-eval_rgb_dino_act_s0`) | 0.0487 | 802 | 7.37 | 0.40 / 0.06 / 0.55 |
+All 10 starting policies trained (20 epochs, seed 0) and evaluated (500 episodes, all 16 shapes, mean
+actions, `task=axis_x_pc`; CRR standard error about 23; training shapes 377 episodes, held-out 123):
+
+| # | Policy | Val BC | CRR | Training shapes | Held-out | Turns |
+| --- | --- | --- | --- | --- | --- | --- |
+| | depth policy (`depth-policy-v1`) | | 852.8 | | | 7.83 |
+| 1 | RGB, no encoder, `act` | 0.0472 | 819.2 | 850.5 | 723.3 | 7.54 |
+| 2 | RGB, no encoder, `act-3d` | 0.0528 | 812.4 | 863.3 | 656.6 | 7.48 |
+| 3 | RGB, `enc-dino`, `act` | 0.0487 | 802.1 | 828.6 | 721.0 | 7.37 |
+| 4 | RGB, `enc-dino`, `act-3d` | 0.0534 | 770.5 | 810.8 | 647.2 | 7.09 |
+| 5 | RGB, `enc-dino-da`, `act` | 0.0491 | 804.0 | 819.8 | 755.8 | 7.38 |
+| 6 | RGB, `enc-dino-da`, `act-3d` | 0.0538 | 812.0 | 841.5 | 721.3 | 7.48 |
+| 7 | RGB, `enc-dino-da` frozen, `act` | 0.0505 | 798.8 | 812.2 | 757.6 | 7.36 |
+| 8 | RGB, `enc-dino-da` frozen, `act-3d` | 0.0574 | 793.1 | 825.2 | 694.8 | 7.32 |
+| 9 | RGB, `enc-dino-da-vits`, `act-3d` | 0.0574 | 797.6 | 818.8 | 732.5 | 7.32 |
+| 10 | point-cloud control, `act` | 0.0955 | 733.2 | 776.0 | 602.0 | 6.74 |
+
+Runs: `queues/policies-a`, `policies-b2`, `policies-c` on `x4090` (`*-train_rgb_<cell>_s0`,
+`*-eval_rgb_<cell>_s0`), all in GCS. Open puzzle: the 5-epoch sweep run with the same settings as #4
+scored 837.8 (held-out 756.3) against #4's 770.5 (647.2) at 20 epochs: training-run noise, or overfitting
+to the training shapes with longer training (held-out val BC per epoch would tell).
 
 `act-3d` weight: 0.3 ([[decisions/0018 act-3d summary weight 0.3]]; the sweep's four weights are within
 noise of each other). The control's pipeline is verified: the depth policy's own weights in
 `PointCloudPolicy` reproduce its 3D summary exactly and reach val BC 0.0056 (with upstream's ±5 clamp on
 the normalized observation; 0.50 without it, which only matters for the depth policy's own statistics).
 
-On `x4090` (restarted 16:37 UTC 2026-11-22), queues `policies-b2` (#5 `rgb_dino-da_act_s0`, #7
-`rgb_dino-da-frozen_act_s0`, each then evaluated) and `policies-c` (#2, #4, #6, #8, #9 with `act-3d`,
-weight 0.3, each then evaluated; #9 needs `policy.arch=vit_small`). Run and queue names may not contain
-'.' (`0d6915f`).
+On `x4090` (from 01:50 UTC 2026-11-23): queues `cam-a`, `cam-b` run Experiment 4's camera shifts (#1–#6
+and the depth policy; shift 1, 2, 4 cm; turn 2, 5, 10 degrees; 42 evals named `eval_cam_<policy>_<shift>`);
+tmux `cam-stop` then stops the instance (queue `stop-after-cam`). Run and queue names may not contain '.'
+(`0d6915f`).
 
 Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` was stopped overnight and restarted with its GPU.
 
