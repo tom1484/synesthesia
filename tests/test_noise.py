@@ -1,0 +1,98 @@
+"""dml.noise on the CPU: each kind's effect, levels, per-episode persistence, and the shared view."""
+from pathlib import Path
+
+import pytest
+import torch
+from omegaconf import OmegaConf
+
+from dml.noise import PerceptionNoise, gaussian_blur
+
+CFG = OmegaConf.load(Path(__file__).resolve().parents[1] / "dml/cfg/config.yaml").noise
+
+
+def make(kind, level=1, n=64):
+    cfg = OmegaConf.merge(CFG, {"kind": kind, "level": level})
+    return PerceptionNoise(cfg, n, "cpu", seed=0)
+
+
+def depth_images(n=64, h=72, w=96, z=0.5):
+    return torch.full((n, h, w), -z)
+
+
+def rgb_images(n=64, h=224, w=224, value=128):
+    return torch.full((n, h, w, 3), value, dtype=torch.uint8)
+
+
+@pytest.mark.parametrize("level", [0, 1, 2])
+def test_dropout_fraction_matches_on_both_sensors(level):
+    p = CFG.dropout_p[level]
+    noise = make("dropout", level)
+    d = noise.depth(depth_images())
+    r = noise.rgb(rgb_images())
+    assert abs((d == 0).float().mean().item() - p) < 0.01
+    assert abs((r.sum(-1) == 0).float().mean().item() - p) < 0.01
+
+
+@pytest.mark.parametrize("level", [0, 1, 2])
+def test_occlusion_covers_the_area_of_the_depth_view(level):
+    a = CFG.occlude_area[level]
+    noise = make("occlude", level, n=256)
+    d = noise.depth(depth_images(256))
+    assert abs((d == 0).float().mean().item() - a) < 0.02
+    r = noise.rgb(rgb_images(256))
+    lost = r.sum(-1) == 0
+    band = (224 - 168) // 2  # the square image's rows outside the 4:3 depth view
+    assert not lost[:, :band].any() and not lost[:, -band:].any()
+    assert abs(lost[:, band:-band].float().mean().item() - a) < 0.02
+
+
+def test_occlusion_holds_for_an_episode_and_changes_on_reset():
+    noise = make("occlude", 1, n=8)
+    progress = torch.zeros(8, dtype=torch.long)
+    first = noise.depth(depth_images(8), progress) == 0
+    same = noise.depth(depth_images(8), progress + 1) == 0
+    assert torch.equal(first, same)
+    restarted = progress + 2
+    restarted[0] = 0  # env 0 starts a new episode
+    after = noise.depth(depth_images(8), restarted) == 0
+    assert not torch.equal(after[0], first[0])
+    assert torch.equal(after[1:], first[1:])
+
+
+def test_depth_sensor_error_grows_with_distance_and_keeps_missing_pixels():
+    noise = make("depth_sensor", 2)
+    near = -noise.depth(depth_images(z=0.25))
+    far = -noise.depth(depth_images(z=1.0))
+    assert (far - 1.0).std() > 8 * (near - 0.25).std()
+    d = depth_images()
+    d[:, :10] = 0.0
+    assert (noise.depth(d)[:, :10] == 0).all()
+    assert make("depth_sensor").rgb(rgb_images()).equal(rgb_images())
+
+
+def test_depth_sensor_drops_edge_pixels():
+    d = depth_images(z=0.5)
+    d[:, :, 48:] = -0.8  # a 30 cm step
+    out = make("depth_sensor", 2).depth(d)  # edge_drop_p 1.0 at level 2
+    assert (out[:, :, 47:49] == 0).all()
+    assert (out[:, :, :40] != 0).all()
+
+
+def test_rgb_sensor_changes_only_rgb_and_is_bounded():
+    noise = make("rgb_sensor", 1)
+    r = noise.rgb(rgb_images())
+    assert r.dtype == torch.uint8 and not r.equal(rgb_images())
+    assert noise.depth(depth_images()).equal(depth_images())
+
+
+def test_blur_keeps_constant_images():
+    x = torch.full((2, 20, 20, 3), 100.0)
+    assert torch.allclose(gaussian_blur(x, 1.5), x)
+
+
+def test_none_is_identity_and_levels_are_checked():
+    assert make("none").rgb(rgb_images()).equal(rgb_images())
+    with pytest.raises(ValueError):
+        make("dropout", level=3).depth(depth_images())
+    with pytest.raises(ValueError):
+        make("fog")

@@ -53,6 +53,16 @@ class PolicyDriver:
         res = self.model({"is_train": False, "prev_actions": None, "obs": obs, "rnn_states": None})
         return torch.clamp(res["actions"] if self.stochastic else res["mus"], -1.0, 1.0)
 
+    @torch.no_grad()
+    def forward(self, obs) -> Dict[str, torch.Tensor]:
+        """One pass for recording: the actions to step with (as `act`), and the unclamped mean and sigma
+        (labels for behavior cloning, as upstream's distill_collect.py stores the expert's)."""
+        if isinstance(obs, dict):
+            obs = obs["obs"]
+        res = self.model({"is_train": False, "prev_actions": None, "obs": obs, "rnn_states": None})
+        actions = res["actions"] if self.stochastic else res["mus"]
+        return {"actions": torch.clamp(actions, -1.0, 1.0), "mus": res["mus"], "sigmas": res["sigmas"]}
+
 
 class PointCloudDriver:
     """Run the matched-budget depth control (a train_policy checkpoint with policy.input=pointcloud) in the

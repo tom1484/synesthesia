@@ -68,8 +68,12 @@ def collect(run: Run) -> None:
     if (out / MANIFEST).exists():
         raise FileExistsError(f"{out} already exists; datasets are immutable, pick a new name")
 
+    labels = c.get("labels", "depth")
+    if labels not in ("depth", "expert"):
+        raise ValueError(f"collect.labels must be depth or expert, not {labels!r}")
     policy_cfg = cfg.driver if c.kind == "images" else cfg.depth
-    upstream = compose_upstream(list(cfg.task.upstream) + list(policy_cfg.get("upstream", [])) + [
+    extra = list(cfg.driver.get("upstream", [])) if c.kind == "paired" and labels == "expert" else []
+    upstream = compose_upstream(list(cfg.task.upstream) + list(policy_cfg.get("upstream", [])) + extra + [
         f"task.env.numEnvs={c.num_envs}", f"seed={cfg.seed}", "headless=True",
         "++task.enableCameraSensors=True",  # keeps the graphics device; see dml.sim.cameras
     ] + object_subset_override(c.objects, list(cfg.splits.heldout)) + policy_rgb_overrides(cfg.cameras))
@@ -91,19 +95,26 @@ def collect(run: Run) -> None:
         depth = DepthPolicy(upstream, task, policy_checkpoint(cfg.depth), stochastic=cfg.depth.stochastic,
                             action_sigma=cfg.depth.get("action_sigma"))
         inputs = {"depth": driver_inputs(cfg.depth)}
+        expert = None
+        if labels == "expert":  # the expert drives and labels; the depth policy gives the 3D summary
+            expert = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver), stochastic=cfg.driver.stochastic)
+            inputs["expert"] = driver_inputs(cfg.driver)
+            run.log(f"labels: {cfg.driver.name}'s actions (it drives, stochastic={cfg.driver.stochastic})")
         cam_pos, cam_quat = policy_camera_poses(task.num_envs, cfg.cameras.shift_m, cfg.cameras.turn_deg,
                                                 np.random.default_rng(cfg.cameras.shift_seed))
         rig.set_transforms(cam_pos, cam_quat)
         writer = ShardWriter(out, "paired", shard_size=c.shard_size,
                              omit=() if c.store_pointcloud else ("pointcloud",))
         stats = record_paired(task, depth, rig, writer, cam_pos, cam_quat, frames=c.frames, every=c.every,
-                              warmup=c.warmup, store_pointcloud=c.store_pointcloud, log=run.log)
+                              warmup=c.warmup, store_pointcloud=c.store_pointcloud, log=run.log,
+                              expert=expert)
     objects = [str(o) for o in task.used_training_objects]
     writer.close(meta={
         "objects": objects,
         "task": OmegaConf.to_container(cfg.task, resolve=True),
         "cameras": OmegaConf.to_container(cfg.cameras, resolve=True),
         "driver": OmegaConf.to_container(cfg.driver if c.kind == "images" else cfg.depth, resolve=True),
+        **({"expert": OmegaConf.to_container(cfg.driver, resolve=True)} if expert is not None else {}),
         "colors": OmegaConf.to_container(cfg.colors, resolve=True),
         "collect": OmegaConf.to_container(c, resolve=True),
     })

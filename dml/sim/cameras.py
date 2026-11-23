@@ -95,6 +95,9 @@ class RgbRig:
         self.gym.start_access_image_tensors(self.sim)
         rgb = torch.stack([image[..., :3] for image in self.images])  # copies before access ends
         self.gym.end_access_image_tensors(self.sim)
+        noise = getattr(self.task, "dml_noise", None)  # perception noise at evaluation (dml.noise)
+        if noise is not None:
+            rgb = noise.rgb(rgb, getattr(self.task, "progress_buf", None))
         return rgb
 
 

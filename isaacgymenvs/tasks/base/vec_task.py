@@ -762,6 +762,8 @@ class VecTask(Env):
             if self.use_pc:
                 batch_depth_image = torch.stack(self.depth_image_list, dim=0).clone().detach()
                 batch_segmentation_image = torch.stack(self.segmentation_image_list, dim=0).clone().detach()
+                if getattr(self, "dml_noise", None) is not None:  # dml: perception noise (dml.noise)
+                    batch_depth_image = self.dml_noise.depth(batch_depth_image, self.progress_buf)
 
                 pc = self.norm_pc_tensor * -batch_depth_image.unsqueeze(-1)
                 batch_camera_pose = self.camera_pose_tensor.unsqueeze(1).unsqueeze(2)

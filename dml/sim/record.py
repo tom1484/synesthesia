@@ -82,12 +82,17 @@ def record_images(task: Any, act: Callable[[torch.Tensor], torch.Tensor], rig: R
 
 def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_pos: np.ndarray,
                   cam_quat: np.ndarray, frames: int, every: int, warmup: int, store_pointcloud: bool,
-                  log: Callable[[str], None] = print) -> Dict[str, Any]:
+                  log: Callable[[str], None] = print, expert: Any = None) -> Dict[str, Any]:
     """The depth policy (`depth`, dml.sim.depth_policy.DepthPolicy) drives the task with the point-cloud
     inputs on (task axis_x_pc). Every `every` steps after `warmup`, every env's policy-camera image is
     recorded with the student observation, the depth policy's action mean and sigma, and its 3D summary,
     all for the same moment: the observation the policy acts on, and the scene rendered before stepping.
-    The depth policy steps with its sampled actions, as upstream's collection samples the expert's."""
+    The depth policy steps with its sampled actions, as upstream's collection samples the expert's.
+
+    With `expert` (dml.sim.driver.PolicyDriver, e.g. expert-v2), the expert drives instead, with its own
+    sampled actions as `expert-demos` was recorded, and `action`/`action_sigma` are the expert's; the
+    depth policy still gives `summary`."""
+    driver = depth if expert is None else expert
     n = task.num_envs
     episode = torch.zeros(n, dtype=torch.int32, device=task.device)
     env_id = np.arange(n, dtype=np.int32)
@@ -98,14 +103,15 @@ def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_p
         for k in range(warmup if frame == 0 else every):
             if k == (warmup if frame == 0 else every) - 1:
                 break  # the last step of the round happens after recording
-            obs_dict, _, done, _ = task.step(depth.act(obs))
+            obs_dict, _, done, _ = task.step(driver.act(obs))
             obs = obs_dict["obs"]
             episode += done.to(episode.device).int()
             sim_steps += 1
         out = depth.forward(obs)
+        lead = out if expert is None else expert.forward(obs)
         rgb = rig.capture()
         row = dict(rgb=rgb.cpu().numpy(), student_obs=obs["student_obs"].cpu().numpy(),
-                   action=out["mus"].cpu().numpy(), action_sigma=out["sigmas"].cpu().numpy(),
+                   action=lead["mus"].cpu().numpy(), action_sigma=lead["sigmas"].cpu().numpy(),
                    summary=out["summary"].float().cpu().numpy(), env_id=env_id,
                    episode=episode.cpu().numpy(), cam_pos=cam_pos, cam_quat=cam_quat, cam_fov=fov)
         state = task_state(task)
@@ -115,7 +121,7 @@ def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_p
             row["pointcloud"] = obs["pointcloud"].half().cpu().numpy()
         writer.add(**row)
         written += n
-        obs_dict, _, done, _ = task.step(out["actions"])
+        obs_dict, _, done, _ = task.step(lead["actions"])
         obs = obs_dict["obs"]
         episode += done.to(episode.device).int()
         sim_steps += 1

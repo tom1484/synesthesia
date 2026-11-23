@@ -80,6 +80,10 @@ def evaluate(run: Run) -> None:
         driver = PointCloudDriver(task, policy_checkpoint(cfg.driver))
     else:
         raise ValueError(f"driver.kind {kind!r}")
+    from dml.noise import attach as attach_noise, describe as describe_noise
+    noise_kind, noise_level = describe_noise(cfg.get("noise") or {})
+    if attach_noise(task, cfg.get("noise"), seed=cfg.seed) is not None:
+        run.log(f"perception noise: {noise_kind} {noise_level}")
     run.log(f"{task.num_envs} episodes of up to {task.max_episode_length} steps, "
             f"{'sampled' if e.stochastic else 'mean'} actions; objects {list(task.used_training_objects)}")
 
@@ -112,7 +116,8 @@ def evaluate(run: Run) -> None:
         cam_variant = [f"shift={cfg.cameras.shift_m}m", f"turn={cfg.cameras.turn_deg}deg"]
     variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides) + cam_variant
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
-                       + (["obs_quat_wrap"] if e.obs_quat_wrap else []))
+                       + (["obs_quat_wrap"] if e.obs_quat_wrap else [])
+                       + ([f"noise={noise_kind}-{noise_level}"] if noise_kind != "none" else []))
     run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split="all-objects")
 
 

@@ -31,6 +31,25 @@ collect:
   shard_size: 1024
   objects: all       # all | train | heldout (object-selection patch; heldout from `splits`)
   store_pointcloud: false  # paired data: also keep the depth policy's 808 x 6 input cloud (float16)
+  labels: depth      # paired data: depth (the depth policy drives and labels) | expert (`driver` drives and labels)
+
+# Perception noise at evaluation (dml.noise; plan: Noise and Expert-Label Experiments). kind: none |
+# dropout | occlude (shared masks, both sensors) | depth_sensor | rgb_sensor; level indexes the lists.
+noise:
+  kind: none
+  level: 0
+  seed: 0
+  dropout_p: [0.1, 0.3, 0.5]          # dropout: probability a pixel is lost, every frame
+  occlude_area: [0.1, 0.3, 0.5]       # occlude: one rectangle per episode, fraction of the depth view
+  depth_ref_m: 0.5                    # depth_sensor: sigma = depth_sigma_m * (z / depth_ref_m)^2
+  depth_sigma_m: [0.005, 0.01, 0.02]     # upstream trains with ~3 mm (0.6% of 0.5 m)
+  depth_quant_m: [0.001, 0.002, 0.004]
+  edge_jump_m: 0.01                   # a depth edge: a jump over this to a 4-neighbor
+  edge_drop_p: [0.25, 0.5, 1.0]       # probability an edge pixel is lost
+  brightness: [0.1, 0.25, 0.4]        # rgb_sensor: per-episode brightness factor 1 +- this
+  channel_gain: [0.05, 0.1, 0.2]      # per-episode per-channel gain 1 +- this
+  blur_px: [0.5, 1.0, 2.0]            # Gaussian blur sigma in pixels (224 x 224)
+  pixel_sigma: [0.02, 0.06, 0.12]     # per-pixel Gaussian noise, fraction of 255, every frame
 
 # Fixed, realistic colors for every rendered image (knowledge/decisions/0010), RGB in [0, 1]; set by
 # dml.sim.cameras.apply_fixed_colors. The object color is the same for every shape, so color says
