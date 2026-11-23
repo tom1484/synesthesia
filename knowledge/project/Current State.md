@@ -42,19 +42,26 @@ actions, `task=axis_x_pc`; CRR standard error about 23; training shapes 377 epis
 | 10 | point-cloud control, `act` | 0.0955 | 733.2 | 776.0 | 602.0 | 6.74 |
 
 Runs: `queues/policies-a`, `policies-b2`, `policies-c` on `x4090` (`*-train_rgb_<cell>_s0`,
-`*-eval_rgb_<cell>_s0`), all in GCS. Open puzzle: the 5-epoch sweep run with the same settings as #4
-scored 837.8 (held-out 756.3) against #4's 770.5 (647.2) at 20 epochs: training-run noise, or overfitting
-to the training shapes with longer training (held-out val BC per epoch would tell).
+`*-eval_rgb_<cell>_s0`), all in GCS. Overfitting check (rerun of #4 with
+`policy.heldout_dataset=paired-data-heldout-v1`, `save_epochs=[5,10,15]`; `*-train_rgb_dino_act-3d-ho_s0`):
+held-out-shape BC falls every epoch (0.287 -> 0.0601; val 0.0530), so BC does not overfit. Closed-loop CRR
+by checkpoint (overall / training shapes / held-out shapes): ep5 814.6 / 841.3 / 732.8; ep10 843.6 / 885.2 /
+716.0; ep15 786.8 / 820.2 / 684.5; ep20 784.6 / 818.5 / 680.8 (SE ~22 overall, ~45 held-out). Epoch 20
+reproduces #4 (770.5 / 647.2) within noise; the ep10 -> ep20 drop (59, ~1.9 SE) is suggestive, not
+established. Lower BC past epoch 10 does not buy CRR.
 
 `act-3d` weight: 0.3 ([[decisions/0018 act-3d summary weight 0.3]]; the sweep's four weights are within
 noise of each other). The control's pipeline is verified: the depth policy's own weights in
 `PointCloudPolicy` reproduce its 3D summary exactly and reach val BC 0.0056 (with upstream's ±5 clamp on
 the normalized observation; 0.50 without it, which only matters for the depth policy's own statistics).
 
-On `x4090` (from 01:50 UTC 2026-11-23): queues `cam-a`, `cam-b` run Experiment 4's camera shifts (#1–#6
-and the depth policy; shift 1, 2, 4 cm; turn 2, 5, 10 degrees; 42 evals named `eval_cam_<policy>_<shift>`);
-tmux `cam-stop` then stops the instance (queue `stop-after-cam`). Run and queue names may not contain '.'
-(`0d6915f`).
+On `x4090` (from 01:50 UTC 2026-11-23): queues `cam-a`, `cam-b` ran Experiment 4's camera shifts (#1–#6
+and the depth policy; shift 1, 2, 4 cm; turn 2, 5, 10 degrees; 42 evals named `eval_cam_<policy>_<shift>`).
+13 of them hit CUDA OOM when the overfit evals ran as a third simulator (keep at most 2 simulators plus 1
+training, or 1 simulator plus 2 trainings); they rerun in queue `cam-redo` (06:06 UTC). Queue `seeds` trains and
+evaluates seeds 1 and 2 of #1–#6 (`*-train_rgb_<cell>_s<seed>`, ~14 h); queue `overfit` then trains
+`train_rgb_dino_act-ho_s0`. tmux `final-stop` (`/workspace/final_stop2.sh`) waits for `overfit`, `seeds`, `cam-redo`, then
+stops the instance. Run and queue names may not contain '.' (`0d6915f`).
 
 Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` was stopped overnight and restarted with its GPU.
 
