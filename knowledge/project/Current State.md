@@ -63,6 +63,23 @@ evaluates seeds 1 and 2 of #1–#6 (`*-train_rgb_<cell>_s<seed>`, ~14 h); queue 
 `train_rgb_dino_act-ho_s0`. tmux `final-stop` (`/workspace/final_stop2.sh`) waits for `overfit`, `seeds`, `cam-redo`, then
 stops the instance. Run and queue names may not contain '.' (`0d6915f`).
 
+Experiment 4 (camera shifts) results, CRR (change from unshifted), 500 episodes each, SE ~20:
+
+| Policy | Unshifted | 1 cm | 2 cm | 4 cm | 2° | 5° | 10° |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| depth policy | 852.8 | 697 (−156) | 420 (−433) | 174 (−679) | 737 (−115) | 363 (−490) | 123 (−730) |
+| #1 none, `act` | 819.2 | 596 (−223) | 237 (−582) | 106 (−714) | 442 (−377) | 133 (−686) | 55 (−764) |
+| #2 none, `act-3d` | 812.4 | 543 (−270) | 215 (−597) | 60 (−753) | 413 (−400) | 92 (−720) | 38 (−774) |
+| #3 `enc-dino`, `act` | 802.1 | 533 (−269) | 222 (−580) | 72 (−731) | 382 (−420) | 122 (−680) | 44 (−758) |
+| #4 `enc-dino`, `act-3d` | 770.5 | 499 (−272) | 239 (−531) | 83 (−688) | 373 (−397) | 132 (−638) | 77 (−694) |
+| #5 `enc-dino-da`, `act` | 804.0 | 565 (−239) | 319 (−485) | 124 (−680) | 467 (−337) | 159 (−645) | 115 (−689) |
+| #6 `enc-dino-da`, `act-3d` | 812.0 | 548 (−264) | 237 (−575) | 107 (−705) | 446 (−366) | 170 (−642) | 69 (−743) |
+
+Every policy, the depth teacher included, collapses by 4 cm or 5°. The RGB students lose more than the
+teacher at small shifts (1 cm, 2°). Neither pretrained encoders nor `act-3d` buy robustness; `enc-dino-da` +
+`act` is mildly best among the students at 2 cm and 2°. Single seed; #7–#9 and the control were not run.
+(`/workspace/camtable.py` builds this table.)
+
 Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` was stopped overnight and restarted with its GPU.
 
 Then: encoder probes; evaluations (step 10).
