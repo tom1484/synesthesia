@@ -23,7 +23,7 @@ gcs_authed() { [ -n "$(gcloud auth list --format='value(account)' 2>/dev/null)" 
 # A run is active while its tmux session exists and the training process in it
 # is alive (sessions are kept after exit so the final output stays visible).
 run_active() {
-  [ "$(tmux list-panes -t "=train-$1" -F '#{pane_dead}' 2>/dev/null | head -n1)" = 0 ]
+  [ "$(tmux list-panes -t "=train-$1:" -F '#{pane_dead}' 2>/dev/null | head -n1)" = 0 ]
 }
 
 # Resolve a run id: exact name, unique prefix, or "latest" (newest local run).
