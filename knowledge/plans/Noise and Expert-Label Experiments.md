@@ -102,7 +102,8 @@ GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
   `tests/test_noise.py` (12) and the full suite (99) pass on `x4090`.
 - **GPU check** (`/workspace/noise_frames.py`, frames in the session scratchpad): the object sits at a
   median 0.49 m from the camera. Occlusion leaves 512 / 407 / 239 unique camera points (of 512) at 10 /
-  30 / 50%. **Pixel dropout leaves all 512**: farthest-point sampling picks 512 from thousands of
+  30 / 50% (**superseded**: counted with the camera-point bug of `c1d16fa`; correct counts are in
+  [[plans/Results Inspection]], N1). **Pixel dropout leaves all 512**: farthest-point sampling picks 512 from thousands of
   in-box pixels, so dropout barely changes the depth policy's input. That is a property of the point
   cloud pipeline, worth reporting, not a bug. Depth-noise levels raised to 5 / 10 / 20 mm at 0.5 m,
   since upstream already trains with about 3 mm (0.6% multiplicative).
@@ -138,7 +139,8 @@ GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
   pixels fall in upstream's crop box; FPS keeps 512; a max-pooled point network ignores repeats). Main
   shared mask is now **blobs** (clustered holes, radius 0.03 of the view width, about 2 cm at 0.5 m;
   10/30/50% coverage, fresh every frame); occlusion stays; random dropout is secondary at
-  10/30/50/80/95% (unique camera points at 80%: 228, at 95%: 57). Commit `77fc594`.
+  10/30/50/80/95% (unique camera points at 80%: 228, at 95%: 57; superseded, see N1 in
+  [[plans/Results Inspection]]). Commit `77fc594`.
 - **Evaluations now:** 14 conditions per policy (blobs 3, occlusion 3, own-sensor 3, dropout 5) ×
   7 policies = 98; E policies: 6 plain + 3 × 14 = 42 noise. 146 in all, in queues `noise-a` (after
   `record`) and `noise-b2` (after `seeds`), main comparisons first. The earlier `work` and `noise-b`
