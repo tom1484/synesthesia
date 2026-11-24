@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-23 02:00 UTC
+Updated: 2026-11-24 22:00 UTC
 
 ## Current Objective
 
@@ -97,6 +97,64 @@ Every policy, the depth teacher included, collapses by 4 cm or 5°. The RGB stud
 teacher at small shifts (1 cm, 2°). Neither pretrained encoders nor `act-3d` buy robustness; `enc-dino-da` +
 `act` is mildly best among the students at 2 cm and 2°. Single seed; #7–#9 and the control were not run.
 (`/workspace/camtable.py` builds this table.)
+
+Perception noise and expert labels ([[plans/Noise and Expert-Label Experiments]]; done 2026-11-24, all
+runs in GCS). Seed 0, 500 episodes, mean actions, CRR SE about 20 (held-out shapes about 45).
+Conditions: shared masks in the depth camera's view, applied to both sensors: **blobs** (clustered
+holes, 10/30/50% of the view), **occlusion** (one rectangle per episode, 10/30/50%), **dropout**
+(independent pixels, 10/30/50/80/95%); each sensor's **own noise** at 3 levels (depth: 5/10/20 mm at
+0.5 m growing with z², edge dropout, quantization; RGB: brightness/colour jitter, blur, pixel noise).
+Depth-side runs are `*-noisefix_*` (the first `*-noise_depth*`/`*-noise_pc*` runs had a bug, below).
+
+CRR (clean = no noise):
+
+| Policy | Clean | Blobs 10/30/50 | Occlusion 10/30/50 | Own noise 1/2/3 | Dropout 10/30/50/80/95 |
+| --- | --- | --- | --- | --- | --- |
+| depth policy | 841 | 846 / 834 / 794 | 693 / 223 / 50 | 854 / 828 / 661 | 840 / 855 / 875 / 785 / 456 |
+| #1 none, `act` | 819 | 530 / 116 / 58 | 681 / 266 / 126 | 822 / 739 / 485 | 591 / 89 / 34 / 21 / 20 |
+| #2 none, `act-3d` | 812 | 395 / 23 / 11 | 610 / 236 / 39 | 822 / 785 / 503 | 583 / 63 / 20 / −16 / −22 |
+| #3 `enc-dino`, `act` | 802 | 679 / 441 / 307 | 702 / 455 / 288 | 791 / 727 / 406 | 713 / 348 / 173 / 68 / 77 |
+| #4 `enc-dino`, `act-3d` | 771 | 481 / 146 / 116 | 681 / 385 / 208 | 810 / 724 / 443 | 672 / 281 / 175 / 78 / 67 |
+| #5 `enc-dino-da`, `act` | 804 | 653 / 458 / 373 | 716 / 515 / 349 | 802 / 759 / 552 | 710 / 427 / 323 / 306 / 309 |
+| #6 `enc-dino-da`, `act-3d` | 812 | 562 / 259 / 226 | 689 / 296 / 186 | 804 / 743 / 487 | 673 / 380 / 256 / 201 / 200 |
+| E1 none, `act`, expert labels | 789 | 725 / 343 / 99 | 638 / 209 / 45 | 801 / 778 / 517 | 668 / 302 / 123 / 15 / 11 |
+| E5 `enc-dino-da`, `act`, expert labels | 922 | 788 / 411 / 211 | 753 / 232 / 71 | 916 / 812 / 523 | 738 / 376 / 198 / 83 / 63 |
+| E10 point-cloud control, expert labels | 612 | 605 / 589 / 617 | 548 / 321 / 153 | 644 / 615 / 577 | 632 / 634 / 608 / 618 / 540 |
+
+- **RGB is not more tolerant than depth overall; it depends on the corruption.** Holes and dropout
+  barely touch the point-cloud policies (farthest-point sampling over ~1,075 in-box pixels refills
+  the cloud; at 50% blobs the depth policy keeps 94% of its clean CRR, the best RGB policy 46%).
+  Large occlusions are the exception: at 30% and 50% the depth policy falls to 223 and 50 while #5 keeps
+  515 and 349 (and #3 455/288), gaps of 6–15 SE. Without a pretrained encoder (#1) RGB is as fragile as
+  depth under occlusion and far worse under holes.
+- **Pretrained encoders matter under noise, though not on clean frames.** Ranking `enc-dino-da` >
+  `enc-dino` > none holds under blobs, occlusion and dropout (blobs 30%: 458 / 441 / 116). `act-3d` costs
+  robustness in every encoder (blobs 30%: 259 vs 458 with `enc-dino-da`). One seed, but the gaps are
+  10–20 SE.
+- **Bug fixed during this run (`c1d16fa`):** a lost depth pixel read 0, which puts its point at the
+  camera; the camera (about 0.74, 0.25, 0.41 m from the arm root) lies inside upstream's crop box
+  (x 0.5–10, y ±1, z 0.12–0.8), so farthest-point sampling always kept that outlier and every depth-side
+  condition collapsed to CRR ≈ −15. Lost pixels now read NaN (cropped); short clouds are padded by
+  repeating sampled points instead of zeros at the arm root. Clean CRR with the change: 842.7 (841.0
+  before). The earlier "unique points" counts in the plan included the outlier and zero padding.
+
+Expert labels (C): RGB students and the control trained on `expert-v2`'s mean actions
+(`paired-expert-v1`, 640 k, expert driving; `paired-expert-heldout-v1`, 20 k; both in GCS), 20 epochs,
+seed 0. CRR overall / training shapes / held-out shapes:
+
+| Policy | Best (val BC) | Epoch 10 | Same cell on depth-policy labels |
+| --- | --- | --- | --- |
+| E1 none, `act` | 789 / 819 / 700 | 834 / 861 / 749 | #1: 820 (3 seeds) |
+| E5 `enc-dino-da`, `act` | **922** / 980 / 745 | **930** / 980 / 776 | #5: 814 (3 seeds) |
+| E10 point-cloud control | 612 / 637 / 536 | 584 / 613 / 498 | #10: 733 |
+
+- **Pretraining matters when the target is harder:** E5 − E1 = +133 (best) / +96 (epoch 10), against
+  −6 on depth-policy labels (3-seed means). The gap is 3.3–4.5 SE of a difference (one seed). E5 beats the
+  depth policy itself (841), mostly on training shapes (980 vs 881; held-out 745 vs 734).
+- Held-out BC on expert labels rises from epoch 1 (E1 1.43 → 2.65; E5 1.29 → 1.95; val 0.11) while
+  closed-loop CRR does not fall much (E1 834 at epoch 10 vs 789; E5 flat). E10's held-out BC is huge
+  (6,102 → 284): its normalized inputs extrapolate on unseen shapes; its CRR is the lowest.
+- Expert labels do not make students more robust: E5 under occlusion 30% gets 232 against #5's 515.
 
 Every dataset and pretrained model is in GCS (`/workspace/push_all.sh`, 09:14 UTC). `x4090` was stopped overnight and restarted with its GPU.
 

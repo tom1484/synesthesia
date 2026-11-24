@@ -145,3 +145,18 @@ GPU memory rule: at most 2 simulators + 1 training, or 1 simulator + 2 trainings
   queues were stopped before running anything; `record` holds the two expert recordings.
 - **Infra fix (`2a12c2f`):** `queue ls`/`run_active` looked up tmux sessions with `=name`, which
   `list-panes` resolves by prefix; now `=name:`.
+
+### Done 2026-11-24
+
+All 146 evaluations, the two expert recordings and E1/E5/E10 finished without failures (first stop
+15:46 UTC; after the fix reruns, `x4090` stopped 21:17 UTC, credit $17.58). Results: [[project/Current State]] ("Perception noise and expert labels").
+- The 28 depth-side noise evaluations (depth policy, E10) were invalid: a lost depth pixel read 0, a
+  point at the camera, inside upstream's crop box, which FPS always kept (CRR ≈ −15 everywhere). Fixed in
+  `c1d16fa` (NaN for lost pixels; short clouds padded by repetition) and rerun as `*-noisefix_*` (queues
+  `fix-a/b/c`, 16:00–17:41 UTC); `eval_depth_clean_fix` 842.7 confirms clean behaviour is unchanged.
+- The datasets were not covered by `all_pushed` (it uploads run outputs only): `data push` of
+  `paired-expert-v1` (104 GB) and `paired-expert-heldout-v1` (3.3 GB), verified by a dry-run rsync with
+  nothing left to copy.
+- Lost time: a `wait_push` job polled `tmux has-session` for the push's `train-*` session, which stays
+  after its job ends, so the auto-stop waited about 3.5 h until released by hand. Wait on the run's
+  exit file or `queue ls` state, not on the tmux session.
