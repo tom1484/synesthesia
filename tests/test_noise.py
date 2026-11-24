@@ -132,3 +132,15 @@ def test_depth_sensor_keeps_no_return_pixels():
     d[:, :5] = -float("inf")
     out = make("depth_sensor", 2).depth(d)
     assert torch.isinf(out[:, :5]).all()
+
+
+def test_first_rectangles_are_kept_for_occlusion_logging():
+    noise = make("occlude", 1, n=8)
+    progress = torch.zeros(8, dtype=torch.long)
+    d = noise.depth(depth_images(8), progress)
+    first = noise.first_rects["depth"].clone()
+    assert torch.equal(noise.rect_mask(first, 72, 96), d.isnan())
+    restarted = progress + 2
+    restarted[0] = 0
+    noise.depth(depth_images(8), restarted)  # env 0 draws a new rectangle
+    assert torch.equal(noise.first_rects["depth"], first)

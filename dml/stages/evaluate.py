@@ -43,6 +43,9 @@ def evaluate(run: Run) -> None:
         if "task.env.legacy_obs=False" in cfg.task.upstream:  # task=axis_x_pc, as paired-data was recorded:
             from dml.sim.cameras import policy_rgb_overrides  # upstream's camera loop creates the policy camera
             extra += policy_rgb_overrides(cfg.cameras)
+    objects = str(e.get("objects", "all"))  # all | train | heldout (the object-selection patch)
+    from dml.stages.collect import object_subset_override
+    extra += object_subset_override(objects, list(cfg.splits.heldout))
     upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + extra + list(e.overrides))
     task = make_task(upstream)
@@ -100,8 +103,18 @@ def evaluate(run: Run) -> None:
     if e.obs_quat_wrap:
         run.log("after half a turn, the policy sees the object quaternion with w <= 0")
     trace = Trace(start) if e.trace else None
+    occlusion = OcclusionLog(task) if e.get("occlusion_log") and noise_kind == "occlude" else None
+    transform = e.obs_rot_x or e.obs_quat_wrap
+
+    def see_all(obs, turns):
+        if occlusion is not None:
+            occlusion.first_frame()
+        return see(obs, turns) if transform else obs
+
     episodes = run_episodes(task, driver.act, log=run.log,
-                            see=see if e.obs_rot_x or e.obs_quat_wrap else None, trace=trace)
+                            see=see_all if transform or occlusion is not None else None, trace=trace)
+    if occlusion is not None:
+        occlusion.annotate(episodes, run.log)
     with open(run.artifact("eval/episodes.jsonl"), "w") as f:
         f.writelines(json.dumps(ep) + "\n" for ep in episodes)
     if trace is not None:
@@ -117,8 +130,60 @@ def evaluate(run: Run) -> None:
     variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides) + cam_variant
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
                        + (["obs_quat_wrap"] if e.obs_quat_wrap else [])
-                       + ([f"noise={noise_kind}-{noise_level}"] if noise_kind != "none" else []))
-    run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split="all-objects")
+                       + ([f"noise={noise_kind}-{noise_level}"] if noise_kind != "none" else [])
+                       + ([f"objects={objects}"] if objects != "all" else []))
+    run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split=f"{objects}-objects")
+
+
+class OcclusionLog:
+    """Per episode under `noise.kind=occlude`: how much of the object its rectangle hides (inspection N2).
+
+    The object's pixels: segmentation 0 (the hand is 2) and inside upstream's crop box, the pixels whose
+    points can reach the depth policy, taken from the depth camera after the first step (the images are
+    not rendered at reset). Each sensor draws its own rectangle (same distribution); the RGB one is
+    logged too when an RGB policy drives. Both are in the depth view's normalized coordinates."""
+
+    def __init__(self, task):
+        self.task, self.object_pixels, self.calls = task, None, 0
+
+    def first_frame(self):
+        self.calls += 1
+        if self.object_pixels is not None or self.calls < 2:
+            return
+        t = self.task
+        t.gym.start_access_image_tensors(t.sim)
+        seg = torch.stack(t.segmentation_image_list).clone()
+        depth = torch.stack(t.depth_image_list).clone()
+        t.gym.end_access_image_tensors(t.sim)
+        self.object_pixels = (seg == 0) & in_crop_box(t, depth)
+
+    def annotate(self, episodes, log):
+        noise, obj = self.task.dml_noise, self.object_pixels
+        n_obj = obj.sum(dim=(1, 2)).float()
+        log(f"occlusion: object pixels in the crop box per env, mean {n_obj.mean():.0f}, min {n_obj.min():.0f}")
+        for hook, rects in noise.first_rects.items():
+            inside = noise.rect_mask(rects, obj.shape[1], obj.shape[2]).to(obj.device)
+            hidden = ((inside & obj).sum(dim=(1, 2)).float() / n_obj.clamp(min=1)).tolist()
+            for ep, r, h in zip(episodes, rects.tolist(), hidden):
+                ep[f"occluder_{hook}"] = [round(x, 4) for x in r]
+                ep[f"object_hidden_{hook}"] = round(h, 4)
+            log(f"occlusion ({hook}): object hidden mean {sum(hidden) / len(hidden):.3f}, "
+                f"fully hidden (>0.9) in {sum(h > 0.9 for h in hidden)} of {len(hidden)} episodes")
+        for ep, k in zip(episodes, n_obj.tolist()):
+            ep["object_pixels"] = int(k)
+
+
+def in_crop_box(task, depth: torch.Tensor) -> torch.Tensor:
+    """(n, H, W) True where a depth pixel's point lands in upstream's crop box, computed as upstream's
+    `fetch_camera_observations` does (without its 0.6% point noise)."""
+    import pytorch3d.transforms
+    pc = task.norm_pc_tensor * -depth.unsqueeze(-1)
+    pose = task.camera_pose_tensor.unsqueeze(1).unsqueeze(2)
+    pc = pytorch3d.transforms.quaternion_apply(pose[..., 3:], pc)
+    pc = pc + pose[..., :3] - task.root_state_tensor[task.hand_indices, :3].unsqueeze(1).unsqueeze(1)
+    b = task.pc_bound
+    return ((pc[..., 0] > b[0]) & (pc[..., 0] < b[1]) & (pc[..., 1] > b[2]) & (pc[..., 1] < b[3])
+            & (pc[..., 2] > b[4]) & (pc[..., 2] < b[5]))
 
 
 if __name__ == "__main__":

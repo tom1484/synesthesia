@@ -1,6 +1,6 @@
 # Results Inspection
 
-Status: **proposed 2026-11-24, waiting for the user's approval.** Nothing below has started.
+Status: **approved by the user 2026-11-24** ("Approved, run both phases and ping me when done"). Running.
 
 Goal: for every question in [[project/Paper Plan]] and every side experiment, check the purpose and the
 settings again, then decide from the runs done so far whether it is **answered**, **partly answered**

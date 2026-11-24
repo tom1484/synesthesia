@@ -53,6 +53,7 @@ class PerceptionNoise:
         self.gen = torch.Generator(device=self.device)
         self.gen.manual_seed(int(seed) + 7919 * int(cfg.get("seed", 0)))
         self._episode_state = {}  # per hook: (last progress, rectangles or appearance factors)
+        self.first_rects = {}  # per hook: the rectangles of each env's first episode (occlusion logging)
 
     # -- helpers -------------------------------------------------------------------------------------
     def _pick(self, name: str) -> float:
@@ -91,12 +92,18 @@ class PerceptionNoise:
             u0 = self._rand(k) * (1 - w)
             v0 = self._rand(k) * (1 - h)
             rects[fresh] = torch.stack([u0, v0, u0 + w, v0 + h], dim=1)
+        if hook not in self.first_rects:
+            self.first_rects[hook] = rects.clone()
         self._remember(hook, progress, rects)
         return rects
 
     def _remember(self, hook: str, progress: Optional[torch.Tensor], value: Any) -> None:
         last = None if progress is None else progress.to(self.device).clone()
         self._episode_state[hook] = (last, value)
+
+    def rect_mask(self, rects: torch.Tensor, height: int, width: int) -> torch.Tensor:
+        """(n, H, W) True inside each env's rectangle, on an image of the depth view (H x W)."""
+        return self._rect_mask(rects.to(self.device), height, width, 0.0, float(height))
 
     def _rect_mask(self, rects: torch.Tensor, height: int, width: int, row0: float, rows: float) -> torch.Tensor:
         """(n, H, W) True inside each env's rectangle; the view spans rows [row0, row0 + rows)."""

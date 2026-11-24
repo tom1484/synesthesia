@@ -111,6 +111,8 @@ evaluate:
   obs_rot_x: 0.0     # rad: the policy sees the object rotated this much further about x (diagnostic)
   obs_quat_wrap: false  # after half a turn, the policy sees the object quaternion's sign with w <= 0 (diagnostic)
   trace: false       # also write every step of every episode to eval/trace.npz
+  objects: all       # all | train | heldout: the shapes evaluated (object-selection patch)
+  occlusion_log: false  # noise.kind=occlude: log each episode's rectangle and the share of the object it hides
 
 extract:
   dataset: ${collect.dataset}
