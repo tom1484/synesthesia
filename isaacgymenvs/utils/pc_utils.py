@@ -74,8 +74,13 @@ def process_robot_pc(pc: torch.Tensor, bound: List[float], num_sampled_points=10
 
     batch_indices = torch.stack(index_list)
     batch_pc = batch_index_select(pc, batch_indices, dim=1)
-    batch_pc = ops.sample_farthest_points(batch_pc, torch.tensor(within_indices_len, device=pc.device, dtype=torch.int),
-                                            K=512)[0]
+    lengths = torch.tensor(within_indices_len, device=pc.device, dtype=torch.int)
+    batch_pc = ops.sample_farthest_points(batch_pc, lengths, K=512)[0]
+    # dml: with fewer in-box points than K (only under dml.noise), FPS pads with zeros, fake points at the
+    # hand root; repeat the sampled points instead (a no-op when every cloud has K or more points).
+    if bool((lengths < 512).any()):
+        src = torch.arange(512, device=pc.device)[None, :] % lengths.clamp(min=1).long()[:, None]
+        batch_pc = torch.gather(batch_pc, 1, src[..., None].expand(-1, -1, batch_pc.shape[-1]))
     batch_pc = torch.cat(
         [batch_pc, torch.zeros(batch_pc.shape[0], batch_pc.shape[1], 3).cuda()], dim=-1)
     batch_pc[:, :, 4] = 1

@@ -21,8 +21,12 @@ pixel. Random dropout barely reaches the depth policy: of about 1,075 pixels ins
 farthest-point sampling keeps 512, and a max-pooled point network ignores repeats, so evenly thinned
 points still trace the same surfaces. Blobs remove whole patches of surface, which sampling cannot
 recover.
-A lost depth pixel reads 0 (no return), which puts its point at the camera, outside upstream's crop
-box, so it is dropped; a lost RGB pixel is black.
+A lost depth pixel reads NaN (no return): its point is NaN and fails every comparison in upstream's crop
+box, so it is dropped. (Not 0: that puts the point at the camera, which lies inside the crop box, so
+farthest-point sampling always kept it as an outlier; the first noise evaluations, 2026-11-24, had this
+bug.) Upstream pads clouds with fewer in-box points than it samples with zeros; a `# dml:` change in
+`process_robot_pc` repeats the sampled points instead (clean frames always have enough). A lost RGB
+pixel is black.
 
 Pure torch: no Isaac Gym, so it is tested on the CPU (tests/test_noise.py).
 """
@@ -34,6 +38,9 @@ from typing import Any, Optional, Tuple
 import torch
 
 KINDS = ("none", "dropout", "blobs", "occlude", "depth_sensor", "rgb_sensor")
+
+
+LOST_DEPTH = float("nan")
 
 
 class PerceptionNoise:
@@ -126,11 +133,11 @@ class PerceptionNoise:
         out = depth.clone()
         n, h, w = out.shape
         if self.kind == "dropout":
-            out[self._rand(n, h, w) < self._pick("dropout_p")] = 0.0
+            out[self._rand(n, h, w) < self._pick("dropout_p")] = LOST_DEPTH
         elif self.kind == "blobs":
-            out[self._blob_mask(h, w, 0.0, float(h))] = 0.0
+            out[self._blob_mask(h, w, 0.0, float(h))] = LOST_DEPTH
         elif self.kind == "occlude":
-            out[self._rect_mask(self._rectangles("depth", progress), h, w, 0.0, float(h))] = 0.0
+            out[self._rect_mask(self._rectangles("depth", progress), h, w, 0.0, float(h))] = LOST_DEPTH
         elif self.kind == "depth_sensor":
             z = -out  # positive distance
             sigma = self._pick("depth_sigma_m") * (z / float(self.cfg.depth_ref_m)) ** 2
@@ -146,9 +153,10 @@ class PerceptionNoise:
             jump[:, :, 1:] |= (d[:, :, 1:] - d[:, :, :-1]).abs() > float(self.cfg.edge_jump_m)
             jump[:, :, :-1] |= (d[:, :, 1:] - d[:, :, :-1]).abs() > float(self.cfg.edge_jump_m)
             lost = jump & (self._rand(n, h, w) < self._pick("edge_drop_p"))
-            z[lost] = 0.0
-            z[depth == 0] = 0.0
             out = -z
+            out[lost] = LOST_DEPTH
+            missing = (depth == 0) | ~torch.isfinite(depth)  # no return already: leave as it was
+            out[missing] = depth[missing]
         return out
 
     def rgb(self, rgb: torch.Tensor, progress: Optional[torch.Tensor] = None,

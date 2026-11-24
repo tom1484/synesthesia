@@ -29,7 +29,7 @@ def test_dropout_fraction_matches_on_both_sensors(level):
     noise = make("dropout", level)
     d = noise.depth(depth_images())
     r = noise.rgb(rgb_images())
-    assert abs((d == 0).float().mean().item() - p) < 0.01
+    assert abs(d.isnan().float().mean().item() - p) < 0.01
     assert abs((r.sum(-1) == 0).float().mean().item() - p) < 0.01
 
 
@@ -38,7 +38,7 @@ def test_occlusion_covers_the_area_of_the_depth_view(level):
     a = CFG.occlude_area[level]
     noise = make("occlude", level, n=256)
     d = noise.depth(depth_images(256))
-    assert abs((d == 0).float().mean().item() - a) < 0.02
+    assert abs(d.isnan().float().mean().item() - a) < 0.02
     r = noise.rgb(rgb_images(256))
     lost = r.sum(-1) == 0
     band = (224 - 168) // 2  # the square image's rows outside the 4:3 depth view
@@ -50,27 +50,27 @@ def test_occlusion_covers_the_area_of_the_depth_view(level):
 def test_blobs_cover_the_area_in_clusters_on_both_sensors(level):
     a = CFG.blob_area[level]
     noise = make("blobs", level, n=128)
-    lost = noise.depth(depth_images(128)) == 0
+    lost = noise.depth(depth_images(128)).isnan()
     assert abs(lost.float().mean().item() - a) < 0.04
     # clustered: a lost pixel's right-hand neighbor is far more often lost than chance
     both = (lost[:, :, :-1] & lost[:, :, 1:]).float().mean() / lost[:, :, :-1].float().mean()
-    assert both > 0.8
+    assert both > max(0.6, a + 0.3)  # chance would be about a; a disc ~3 px across gives ~0.8
     r = noise.rgb(rgb_images(128)).sum(-1) == 0
     band = (224 - 168) // 2
     assert not r[:, :band].any() and not r[:, -band:].any()
     assert abs(r[:, band:-band].float().mean().item() - a) < 0.04
-    assert not torch.equal(noise.depth(depth_images(128)) == 0, lost)  # fresh every frame
+    assert not torch.equal(noise.depth(depth_images(128)).isnan(), lost)  # fresh every frame
 
 
 def test_occlusion_holds_for_an_episode_and_changes_on_reset():
     noise = make("occlude", 1, n=8)
     progress = torch.zeros(8, dtype=torch.long)
-    first = noise.depth(depth_images(8), progress) == 0
-    same = noise.depth(depth_images(8), progress + 1) == 0
+    first = noise.depth(depth_images(8), progress).isnan()
+    same = noise.depth(depth_images(8), progress + 1).isnan()
     assert torch.equal(first, same)
     restarted = progress + 2
     restarted[0] = 0  # env 0 starts a new episode
-    after = noise.depth(depth_images(8), restarted) == 0
+    after = noise.depth(depth_images(8), restarted).isnan()
     assert not torch.equal(after[0], first[0])
     assert torch.equal(after[1:], first[1:])
 
@@ -90,8 +90,8 @@ def test_depth_sensor_drops_edge_pixels():
     d = depth_images(z=0.5)
     d[:, :, 48:] = -0.8  # a 30 cm step
     out = make("depth_sensor", 2).depth(d)  # edge_drop_p 1.0 at level 2
-    assert (out[:, :, 47:49] == 0).all()
-    assert (out[:, :, :40] != 0).all()
+    assert out[:, :, 47:49].isnan().all()
+    assert not out[:, :, :40].isnan().any()
 
 
 def test_rgb_sensor_changes_only_rgb_and_is_bounded():
@@ -112,3 +112,23 @@ def test_none_is_identity_and_levels_are_checked():
         make("dropout", level=5).depth(depth_images())
     with pytest.raises(ValueError):
         make("fog")
+
+
+@pytest.mark.parametrize("kind", ["dropout", "blobs", "occlude", "depth_sensor"])
+def test_lost_depth_points_fail_any_crop_box(kind):
+    """Lost pixels must not land anywhere: 0 put them at the camera, inside upstream's crop box."""
+    d = depth_images()
+    d[:, 30:40, 40:60] = -0.3  # an object in front: gives depth edges
+    out = make(kind, 2).depth(d)
+    lost = out.isnan()
+    assert lost.any() and not (out == 0).any()
+    pc = torch.randn(64, 72, 96, 3) * -out.unsqueeze(-1)  # as upstream: norm_pc * -depth
+    inside = (pc > -1e9) & (pc < 1e9)  # any finite box
+    assert not inside.all(-1)[lost].any()
+
+
+def test_depth_sensor_keeps_no_return_pixels():
+    d = depth_images()
+    d[:, :5] = -float("inf")
+    out = make("depth_sensor", 2).depth(d)
+    assert torch.isinf(out[:, :5]).all()
