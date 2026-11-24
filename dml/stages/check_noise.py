@@ -245,6 +245,8 @@ def check_noise(run: Run) -> None:
             add(s, "cos:depth_policy", F.cosine_similarity(dp_n["summary"], dp_c["summary"], dim=-1).tolist())
             add(s, "action_change:depth_policy",
                 (dp_n["mus"].clamp(-1, 1) - dp_c["mus"].clamp(-1, 1)).norm(dim=-1).tolist())
+            add(s, f"action_change:depth_policy@t{t}",
+                (dp_n["mus"].clamp(-1, 1) - dp_c["mus"].clamp(-1, 1)).norm(dim=-1).tolist())
             for n, m in pc_models.items():
                 o = m(cloud_n, so)
                 add(s, f"cos:{n}", F.cosine_similarity(o["fused"], pc_c[n]["fused"], dim=-1).tolist())
@@ -253,6 +255,8 @@ def check_noise(run: Run) -> None:
                 o = m(r_n, so)
                 add(s, f"cos:{n}", F.cosine_similarity(o["fused"], rgb_c[n]["fused"], dim=-1).tolist())
                 add(s, f"action_change:{n}", (o["mu"].clamp(-1, 1) - rgb_c[n]["mu"].clamp(-1, 1)).norm(dim=-1).tolist())
+                if n == "dino-da_act":
+                    add(s, f"action_change:{n}@t{t}", (o["mu"].clamp(-1, 1) - rgb_c[n]["mu"].clamp(-1, 1)).norm(dim=-1).tolist())
 
             rgb_changed = (r_n != rgb).any(dim=-1)
             add(s, "rgb_pixels_changed", rgb_changed.float().mean(dim=(1, 2)).tolist())
