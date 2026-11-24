@@ -76,8 +76,14 @@ def test_probes_recover_linear_geometry():
     t = geometry_targets(pos, q, tips)
     x = np.concatenate([pos, rot, t["object_minus_fingertips"], rng.normal(size=(400, 5))], axis=1)
     scores = probe_scores(x[:300], {k: v[:300] for k, v in t.items()}, x[300:], {k: v[300:] for k, v in t.items()})
-    assert all(s["r2_test"] > 0.99 for s in scores.values())
+    assert all(scores[k]["r2_test"] > 0.99 for k in ("object_pos", "object_rot6", "object_minus_fingertips"))
     assert cosine_agreement(x, x)["mean"] > 0.999
+    # the spin targets: cos/sin of 2 and 4 times the angle about x
+    theta = np.linspace(-3, 3, 50)
+    qx = np.stack([np.sin(theta / 2), np.zeros(50), np.zeros(50), np.cos(theta / 2)], axis=1)  # xyzw
+    tx = geometry_targets(np.zeros((50, 3)), qx, np.zeros((50, 4, 3)))
+    assert np.allclose(tx["spin_2x"], np.stack([np.cos(2 * theta), np.sin(2 * theta)], axis=1), atol=1e-9)
+    assert np.allclose(tx["spin_4x"], np.stack([np.cos(4 * theta), np.sin(4 * theta)], axis=1), atol=1e-9)
 
 
 def test_probe_stage_on_depth_summaries(workspace, tmp_path):
@@ -87,7 +93,7 @@ def test_probe_stage_on_depth_summaries(workspace, tmp_path):
     _main.main("probe", stage.probe, argv=["device=cpu", "probe.kind=depth", "probe.fit_dataset=pd",
                                             "probe.test_dataset=pdh"])
     metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
-    assert set(metrics["probes"]) == {"object_pos", "object_rot6", "object_minus_fingertips"}
+    assert set(metrics["probes"]) == {"object_pos", "object_rot6", "object_minus_fingertips", "spin_2x", "spin_4x"}
 
 
 def test_pointcloud_control_matches_upstream_padding_and_shapes():

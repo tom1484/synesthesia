@@ -7,7 +7,10 @@ on held-out shapes:
 - object position (3);
 - object orientation as the first two columns of its rotation matrix (6): continuous, and without the
   quaternion's sign ambiguity;
-- object position relative to each fingertip (fingertips x 3).
+- object position relative to each fingertip (fingertips x 3);
+- the spin angle theta about x (the task's axis; from the object's y axis in the y-z plane) as cos/sin of
+  2 theta and of 4 theta: what a camera can see of a shape with 180 or 90 degree symmetry, which the full
+  orientation (rot6) is not (added for the results inspection, 2026-11-24).
 
 Scores are R^2 per target group (1 = perfect, 0 = no better than the held-out mean).
 """
@@ -29,8 +32,12 @@ def quat_to_rot6(q_xyzw: np.ndarray) -> np.ndarray:
 
 def geometry_targets(object_pos: np.ndarray, object_quat: np.ndarray, fingertip_pos: np.ndarray) -> Dict[str, np.ndarray]:
     rel = (object_pos[:, None, :] - fingertip_pos).reshape(len(object_pos), -1)
-    return {"object_pos": object_pos.astype(np.float64), "object_rot6": quat_to_rot6(object_quat.astype(np.float64)),
-            "object_minus_fingertips": rel.astype(np.float64)}
+    rot6 = quat_to_rot6(object_quat.astype(np.float64))
+    theta = np.arctan2(rot6[:, 5], rot6[:, 4])  # the rotated y axis (second column) in the y-z plane
+    return {"object_pos": object_pos.astype(np.float64), "object_rot6": rot6,
+            "object_minus_fingertips": rel.astype(np.float64),
+            "spin_2x": np.stack([np.cos(2 * theta), np.sin(2 * theta)], axis=1),
+            "spin_4x": np.stack([np.cos(4 * theta), np.sin(4 * theta)], axis=1)}
 
 
 class Ridge:
