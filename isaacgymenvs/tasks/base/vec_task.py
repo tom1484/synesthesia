@@ -772,7 +772,14 @@ class VecTask(Env):
                 pc = pytorch3d.transforms.quaternion_apply(batch_camera_pose[..., 3:], pc)
     
                 pc = pc + batch_camera_pose[..., :3] - self.root_state_tensor[self.hand_indices, :3].unsqueeze(1).unsqueeze(1)
+                if getattr(self, "dml_noise", None) is not None:  # dml: point-level noise (dml.noise, object_hidden)
+                    pc = self.dml_noise.points(pc, batch_segmentation_image, self.pc_bound)
                 pc = process_robot_pc(pc, self.pc_bound, num_sampled_points=self.num_point, segmentation=batch_segmentation_image)
+                if getattr(self, "dml_noise", None) is not None and imagined_pc is not None:  # dml: no camera point in the crop box
+                    empty = (pc[:, :, :3] == 0).all(dim=2).all(dim=1)  # (dml.noise kind blind): the camera slots
+                    if bool(empty.any()):                               # repeat the robot's imagined points
+                        idx = torch.arange(pc.shape[1], device=pc.device) % imagined_pc.shape[1]
+                        pc[empty] = imagined_pc[empty][:, idx].to(pc.dtype)
                 if self.obs_type == "full_stack_baoding" or self.obs_type == "partial_stack_baoding":
                     palm_center_offset = torch.tensor([5.3432e-01, -1.5243e-06, 2.0256e-01]).cuda()
                 else:

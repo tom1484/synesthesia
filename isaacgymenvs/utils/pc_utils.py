@@ -62,8 +62,7 @@ def process_robot_pc(pc: torch.Tensor, bound: List[float], num_sampled_points=10
     within_bound = within_bound_x & within_bound_y & within_bound_z
     within_indices = [torch.nonzero(within_bound[i]) for i in range(batch)]
     within_indices_len = [len(a) for a in within_indices]
-    max_num_points = max(within_indices_len)
-    max_num_points = max(max_num_points, max_num_points)
+    max_num_points = max(max(within_indices_len), 1)  # dml: an empty crop box (dml.noise kind blind) must not crash
     index_list = []
     for i in range(batch):
         indices = within_indices[i][:, 0]
@@ -75,12 +74,14 @@ def process_robot_pc(pc: torch.Tensor, bound: List[float], num_sampled_points=10
     batch_indices = torch.stack(index_list)
     batch_pc = batch_index_select(pc, batch_indices, dim=1)
     lengths = torch.tensor(within_indices_len, device=pc.device, dtype=torch.int)
-    batch_pc = ops.sample_farthest_points(batch_pc, lengths, K=512)[0]
+    batch_pc = ops.sample_farthest_points(batch_pc, lengths.clamp(min=1), K=512)[0]
     # dml: with fewer in-box points than K (only under dml.noise), FPS pads with zeros, fake points at the
-    # hand root; repeat the sampled points instead (a no-op when every cloud has K or more points).
+    # hand root; repeat the sampled points instead (a no-op when every cloud has K or more points). A cloud
+    # with no in-box point at all comes back as zeros (the caller fills it).
     if bool((lengths < 512).any()):
         src = torch.arange(512, device=pc.device)[None, :] % lengths.clamp(min=1).long()[:, None]
         batch_pc = torch.gather(batch_pc, 1, src[..., None].expand(-1, -1, batch_pc.shape[-1]))
+        batch_pc[lengths == 0] = 0.0
     batch_pc = torch.cat(
         [batch_pc, torch.zeros(batch_pc.shape[0], batch_pc.shape[1], 3).cuda()], dim=-1)
     batch_pc[:, :, 4] = 1

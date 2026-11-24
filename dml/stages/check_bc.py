@@ -1,0 +1,78 @@
+"""Inspection E (knowledge/plans/Results Inspection.md): a trained policy's BC error broken down by action
+dimension and by shape, on paired datasets, and the size of its normalized observation. GPU, no Isaac Gym.
+
+    python -m dml.stages.check_bc driver=rgb driver.run=<train_policy RUN_ID> \
+        "check_bc.sets=[paired-expert-v1:val,paired-expert-heldout-v1:test]"
+
+For each `dataset:split`: the BC error the training loss uses (squared error summed over actions, against the
+label clamped to [-1, 1]), per action dimension and per shape, with the recorded label sigma per dimension
+(the expert's learned sigma marks its untrained arm actions); and, for the normalized student observation,
+the share of entries beyond 5 (RGB policies clamp there, the point-cloud control does not) and its largest
+values. Writes metrics.json.
+"""
+from __future__ import annotations
+
+from typing import Dict
+
+import numpy as np
+import torch
+
+from dml.data.shards import ShardReader
+from dml.data.splits import load_splits
+from dml.paths import dataset_dir, policy_checkpoint
+from dml.stages._main import Run, main
+from dml.stages.probe import load_pc_policy, load_rgb_policy, pick, read
+
+
+@torch.no_grad()
+def check_bc(run: Run) -> None:
+    cfg, k = run.cfg, run.cfg.check_bc
+    device = torch.device(cfg.device)
+    path = policy_checkpoint(cfg.driver)
+    kind = cfg.driver.get("kind", "rgb")
+    model, state = (load_rgb_policy if kind == "rgb" else load_pc_policy)(path, device)
+    field = "rgb" if kind == "rgb" else "pointcloud"
+    out: Dict[str, object] = {"policy": str(path)}
+    for item in k.sets:
+        name, split = str(item).split(":")
+        root = dataset_dir(name)
+        data = ShardReader(root)
+        idx = pick(load_splits(root)[split], int(k.max_samples), cfg.seed)
+        objects = list(data.meta.get("objects", [])) if hasattr(data, "meta") else []
+        mus, zs = [], []
+        for s in range(0, len(idx), int(k.batch_size)):
+            part = idx[s:s + int(k.batch_size)]
+            x = torch.from_numpy(read(data, field, part)).to(device)
+            obs = torch.from_numpy(read(data, "student_obs", part)).to(device).float()
+            mus.append(model(x, obs)["mu"].float().cpu().numpy())
+            zs.append(((obs - model.obs_mean) / model.obs_std).cpu().numpy())
+        mu, z = np.concatenate(mus), np.concatenate(zs)
+        label = np.clip(read(data, "action", idx), -1, 1)
+        sq = (mu - label) ** 2
+        obj = read(data, "object_id", idx).astype(int)
+        names = objects if objects else [str(i) for i in range(obj.max() + 1)]
+        per_obj = {names[o]: float(sq[obj == o].sum(1).mean()) for o in np.unique(obj)}
+        az = np.abs(z)
+        worst = np.argsort(-az.max(0))[:5]
+        out[f"{name}:{split}"] = {
+            "count": int(len(idx)),
+            "bc": float(sq.sum(1).mean()),
+            "bc_median": float(np.median(sq.sum(1))),
+            "bc_p99": float(np.quantile(sq.sum(1), 0.99)),
+            "per_dim": [round(float(v), 5) for v in sq.mean(0)],
+            "label_sigma_per_dim": [round(float(v), 3) for v in read(data, "action_sigma", idx).mean(0)],
+            "mu_abs_max": float(np.abs(mu).max()),
+            "mu_outside_1": float((np.abs(mu) > 1).mean()),
+            "per_object": per_obj,
+            "obs_z_beyond_5": float((az > 5).mean()),
+            "obs_z_max": float(az.max()),
+            "obs_z_worst_dims": {int(d): round(float(az[:, d].max()), 1) for d in worst},
+        }
+        r = out[f"{name}:{split}"]
+        run.log(f"{name}:{split}: bc {r['bc']:.4f} (median {r['bc_median']:.4f}, p99 {r['bc_p99']:.3f}); "
+                f"|mu| max {r['mu_abs_max']:.1f}; obs |z|>5 {r['obs_z_beyond_5']:.4f}, max {r['obs_z_max']:.1f}")
+    run.write_metrics(out, variant="bc-breakdown")
+
+
+if __name__ == "__main__":
+    main("check_bc", check_bc)

@@ -9,6 +9,10 @@
   recorded on the held-out shapes). Also the cosine agreement between the fused vector and the depth
   policy's 3D summary (normalized with the policy's training statistics) on the held-out data.
 - `depth`: the same probes on the depth policy's stored 3D summaries: the reference.
+- `pc`: a point-cloud control (`driver=pc`, a train_policy checkpoint with policy.input=pointcloud): its
+  PointNet output on the stored point clouds, as `policy` (agreement included).
+- `obs`: the probes on the student observation alone (joints, touch, task information): the baseline that
+  every fused vector contains, so what a policy adds over it is what its vision contributes.
 - `encoder`: a pretrained encoder (`probe.encoder`, under pretrained/<name>/encoder.pth; `none` for
   random weights) on pretrain-images (`collect.dataset`): features are its patch tokens averaged over a
   2 x 2 grid plus [CLS]; fitted on the train split, scored on the test split (held-out shapes).
@@ -67,30 +71,45 @@ def load_rgb_policy(path, device) -> Tuple[torch.nn.Module, dict]:
     return model.to(device).eval(), state
 
 
+def load_pc_policy(path, device) -> Tuple[torch.nn.Module, dict]:
+    from dml.policies.pointcloud import PointCloudPolicy
+    state = torch.load(path, map_location="cpu")
+    model = PointCloudPolicy(state["obs_dim"], state["num_actions"], action_units=tuple(state["policy"]["action_units"]))
+    model.load_state_dict(state["model"])
+    return model.to(device).eval(), state
+
+
 def probe(run: Run) -> None:
     cfg, pc = run.cfg, run.cfg.probe
     device = torch.device(cfg.device)
     metrics: Dict[str, object] = {"kind": pc.kind}
-    if pc.kind in ("policy", "depth"):
+    if pc.kind in ("policy", "pc", "depth", "obs"):
         fit_root, test_root = dataset_dir(pc.fit_dataset), dataset_dir(pc.test_dataset)
         fit, test = ShardReader(fit_root), ShardReader(test_root)
         fit_idx = pick(load_splits(fit_root)["train"], pc.max_fit, cfg.seed)
         test_idx = pick(np.arange(test.count), pc.max_test, cfg.seed)
         inputs = {"fit": {"dataset": pc.fit_dataset, "manifest_digest": manifest_digest(fit_root)},
                   "test": {"dataset": pc.test_dataset, "manifest_digest": manifest_digest(test_root)}}
-        if pc.kind == "policy":
+        if pc.kind in ("policy", "pc"):
             path = policy_checkpoint(cfg.driver)
-            model, state = load_rgb_policy(path, device)
+            if pc.kind == "policy":
+                model, state = load_rgb_policy(path, device)
+                fields = ("rgb", "student_obs")
+            else:
+                model, state = load_pc_policy(path, device)
+                fields = ("pointcloud", "student_obs")
             inputs["policy"] = str(path)
 
             def features(data, idx):
-                return batched(lambda rgb, obs: model(rgb, obs.float())["fused"], data, idx,
-                               ("rgb", "student_obs"), pc.batch_size, device)
+                return batched(lambda x, obs: model(x, obs.float())["fused"], data, idx,
+                               fields, pc.batch_size, device)
             x_fit, x_test = features(fit, fit_idx), features(test, test_idx)
             summary = (read(test, "summary", test_idx) - state["summary_mean"]) / np.maximum(state["summary_std"], 1e-5)
             metrics["agreement_test"] = cosine_agreement(x_test, summary)
             metrics["agreement_fit"] = cosine_agreement(
                 x_fit, (read(fit, "summary", fit_idx) - state["summary_mean"]) / np.maximum(state["summary_std"], 1e-5))
+        elif pc.kind == "obs":
+            x_fit, x_test = read(fit, "student_obs", fit_idx), read(test, "student_obs", test_idx)
         else:
             x_fit, x_test = read(fit, "summary", fit_idx), read(test, "summary", test_idx)
         metrics["probes"] = probe_scores(x_fit, targets(fit, fit_idx), x_test, targets(test, test_idx))

@@ -144,3 +144,28 @@ def test_first_rectangles_are_kept_for_occlusion_logging():
     restarted[0] = 0
     noise.depth(depth_images(8), restarted)  # env 0 draws a new rectangle
     assert torch.equal(noise.first_rects["depth"], first)
+
+
+def test_blind_removes_every_camera_input():
+    noise = make("blind", 0)
+    assert noise.depth(depth_images()).isnan().all()
+    assert (noise.rgb(rgb_images()) == 0).all()
+
+
+def test_object_hidden_removes_object_points_and_blacks_the_same_pixels():
+    noise = make("object_hidden", 0, n=2)
+    pc = torch.zeros(2, 72, 96, 3)
+    pc[..., 0] = 0.7  # inside an x 0.5-10, y -1-1, z 0.12-0.8 box
+    pc[..., 2] = 0.3
+    pc[:, :, :10, 2] = 0.0  # out of the box (below)
+    seg = torch.full((2, 72, 96), 2, dtype=torch.int32)
+    seg[:, 30:40, 40:60] = 0  # the object
+    seg[:, :, :10] = 0  # background, out of the box
+    out = noise.points(pc, seg, torch.tensor([0.5, 10, -1, 1, 0.12, 0.8]))
+    lost = out.isnan().any(-1)
+    assert lost[:, 30:40, 40:60].all() and lost.sum() == 2 * 10 * 20
+    assert noise.depth(depth_images(2)).equal(depth_images(2))
+    r = noise.rgb(rgb_images(2)).sum(-1) == 0
+    band = (224 - 168) // 2
+    assert r[:, band + 71:band + 93, 94:140].all() and r.float().mean() < 0.05  # depth px 40 -> 93.3
+    assert make("dropout", 0, n=2).points(pc, seg, torch.zeros(6)).equal(pc)

@@ -11,7 +11,10 @@ Kinds (`noise.kind`), each with a `level` (index into the per-kind level lists b
   random until they cover a fraction a of the depth camera's view on average, fresh every frame;
 - `occlude`: one rectangle covering a fraction a of the depth camera's view, fixed for an episode;
 - `depth_sensor`: depth error growing with distance squared, lost pixels on depth edges, quantization;
-- `rgb_sensor`: per-episode brightness and per-channel gain, blur, per-pixel Gaussian noise.
+- `rgb_sensor`: per-episode brightness and per-channel gain, blur, per-pixel Gaussian noise;
+- `blind` (reference, level ignored): every depth pixel lost, every RGB pixel black;
+- `object_hidden` (reference, level ignored): the object's points removed from the cloud (segmentation
+  0 inside the crop box, in `points`), and the same pixels black on RGB (the depth view's mask, scaled).
 
 `dropout`, `blobs` and `occlude` are the shared masks: the same distribution in the depth camera's normalized
 view for both sensors. The two cameras share a pose and horizontal field of view (decision 0010); the
@@ -37,7 +40,7 @@ from typing import Any, Optional, Tuple
 
 import torch
 
-KINDS = ("none", "dropout", "blobs", "occlude", "depth_sensor", "rgb_sensor")
+KINDS = ("none", "dropout", "blobs", "occlude", "depth_sensor", "rgb_sensor", "blind", "object_hidden")
 
 
 LOST_DEPTH = float("nan")
@@ -54,6 +57,7 @@ class PerceptionNoise:
         self.gen.manual_seed(int(seed) + 7919 * int(cfg.get("seed", 0)))
         self._episode_state = {}  # per hook: (last progress, rectangles or appearance factors)
         self.first_rects = {}  # per hook: the rectangles of each env's first episode (occlusion logging)
+        self.last_object_mask = None  # object_hidden: (n, H, W) of the depth view, from the last `points` call
 
     # -- helpers -------------------------------------------------------------------------------------
     def _pick(self, name: str) -> float:
@@ -137,6 +141,10 @@ class PerceptionNoise:
         """Upstream's depth images (n, H, W): Isaac Gym's negative distances along the view axis."""
         if self.kind in ("none", "rgb_sensor"):
             return depth
+        if self.kind == "blind":  # reference: no camera input at all (robot and touch points stay)
+            return torch.full_like(depth, LOST_DEPTH)
+        if self.kind == "object_hidden":  # handled in `points`, which knows the crop box
+            return depth
         out = depth.clone()
         n, h, w = out.shape
         if self.kind == "dropout":
@@ -166,11 +174,38 @@ class PerceptionNoise:
             out[missing] = depth[missing]
         return out
 
+    def points(self, pc: torch.Tensor, segmentation: torch.Tensor, bound: torch.Tensor) -> torch.Tensor:
+        """Upstream's per-pixel points (n, H, W, 3), relative to the hand root, before the crop box.
+        `object_hidden` makes the object's points (segmentation 0 inside the box) NaN, so they are cropped,
+        and remembers them for the RGB hook; every other kind returns pc unchanged."""
+        if self.kind != "object_hidden":
+            return pc
+        b = bound
+        inbox = ((pc[..., 0] > b[0]) & (pc[..., 0] < b[1]) & (pc[..., 1] > b[2]) & (pc[..., 1] < b[3])
+                 & (pc[..., 2] > b[4]) & (pc[..., 2] < b[5]))
+        obj = inbox & (segmentation.reshape(inbox.shape) == 0)
+        self.last_object_mask = obj
+        return torch.where(obj.unsqueeze(-1), torch.full_like(pc, LOST_DEPTH), pc)
+
     def rgb(self, rgb: torch.Tensor, progress: Optional[torch.Tensor] = None,
             depth_aspect: float = 72 / 96) -> torch.Tensor:
         """Policy-camera images (n, H, W, 3) uint8. `depth_aspect`: the depth image's height / width."""
         if self.kind in ("none", "depth_sensor"):
             return rgb
+        if self.kind == "blind":
+            return torch.zeros_like(rgb)
+        if self.kind == "object_hidden":
+            if self.last_object_mask is None:  # no depth frame seen yet
+                return rgb
+            n, h, w, _ = rgb.shape
+            dh, dw = self.last_object_mask.shape[1:]
+            rows = int(round(w * depth_aspect))
+            band = (h - rows) // 2
+            up = torch.nn.functional.interpolate(self.last_object_mask.float().unsqueeze(1), size=(rows, w),
+                                                 mode="nearest")[:, 0] > 0.5
+            out = rgb.clone()
+            out[:, band:band + rows][up.to(rgb.device)] = 0
+            return out
         n, h, w, _ = rgb.shape
         if self.kind == "dropout":
             out = rgb.clone()

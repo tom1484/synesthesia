@@ -96,7 +96,7 @@ policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper 
   log_every: 50
 
 probe:               # dml.stages.probe: linear 3D probes and summary agreement (Paper Plan 3.3)
-  kind: policy       # policy (an RGB policy: driver=rgb driver.run=...) | depth | encoder
+  kind: policy       # policy (an RGB policy: driver=rgb driver.run=...) | pc (driver=pc) | depth | obs | encoder
   fit_dataset: paired-data-v1          # train split: training shapes
   test_dataset: paired-data-heldout-v1 # recorded on the held-out shapes (collect.objects=heldout)
   encoder: none      # kind encoder: a pretrained encoder's name, or none
@@ -113,6 +113,31 @@ evaluate:
   trace: false       # also write every step of every episode to eval/trace.npz
   objects: all       # all | train | heldout: the shapes evaluated (object-selection patch)
   occlusion_log: false  # noise.kind=occlude: log each episode's rectangle and the share of the object it hides
+
+# Inspection E (dml.stages.check_bc): BC error by action dimension and shape, observation size
+check_bc:
+  sets: [paired-expert-v1:val, paired-expert-heldout-v1:test]  # dataset:split
+  max_samples: 10000
+  batch_size: 256
+
+# Inspection N1 (dml.stages.check_noise): each noise condition's effect on identical frames
+check_noise:
+  num_envs: 64
+  steps: [10, 40, 80, 150, 250, 350]  # probe frames (the depth policy drives clean episodes)
+  coverage_m: 0.01   # a clean object point is covered if a noisy sampled point lies this close (pixels are ~7 mm apart at 0.5 m)
+  figure_envs: 2
+  rgb_runs:          # name: training run name (the latest *-<run name> checkpoint directory)
+    none_act: train_rgb_none_act_s0
+    none_act-3d: train_rgb_none_act-3d_s0
+    dino_act: train_rgb_dino_act_s0
+    dino_act-3d: train_rgb_dino_act-3d_s0
+    dino-da_act: train_rgb_dino-da_act_s0
+    dino-da_act-3d: train_rgb_dino-da_act-3d_s0
+    none_act-expert: train_rgb_none_act-expert_s0
+    dino-da_act-expert: train_rgb_dino-da_act-expert_s0
+  pc_runs:
+    pc-control_act: train_pc-control_act_s0
+    pc-control_act-expert: train_pc-control_act-expert_s0
 
 extract:
   dataset: ${collect.dataset}
