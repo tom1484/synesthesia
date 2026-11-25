@@ -17,8 +17,9 @@
   random weights) on pretrain-images (`collect.dataset`): features are its patch tokens averaged over a
   2 x 2 grid plus [CLS]; fitted on the train split, scored on the test split (held-out shapes).
 
-Writes metrics.json: R^2 per target (object position, orientation, object relative to the fingertips)
-on fit and test data, and the agreement for `policy`.
+Writes metrics.json: R^2 per target (object position, orientation, object relative to the fingertips, spin angle)
+on fit and test data, the agreement for `policy` and `pc`, and for `policy`, `pc` and `obs` the R^2 of a linear
+readout of the depth policy's 3D summary (agreement that does not need shared coordinates).
 """
 from __future__ import annotations
 
@@ -113,6 +114,17 @@ def probe(run: Run) -> None:
         else:
             x_fit, x_test = read(fit, "summary", fit_idx), read(test, "summary", test_idx)
         metrics["probes"] = probe_scores(x_fit, targets(fit, fit_idx), x_test, targets(test, test_idx))
+        if pc.kind != "depth":
+            # Cosine agreement needs the two vectors in the same coordinates, which only the 3D-summary
+            # target asks for, so an actions-only policy scores about 0 whatever it holds. A linear readout
+            # of the summary (each entry standardized on the fit data, R^2 pooled) does not need that.
+            s_fit, s_test = read(fit, "summary", fit_idx), read(test, "summary", test_idx)
+            mu, sd = s_fit.mean(0), s_fit.std(0)
+            keep = sd > 1e-6
+            metrics["summary_readout"] = probe_scores(
+                x_fit, {"summary": (s_fit[:, keep] - mu[keep]) / sd[keep]},
+                x_test, {"summary": (s_test[:, keep] - mu[keep]) / sd[keep]})["summary"]
+            metrics["summary_readout"]["entries"] = int(keep.sum())
         metrics["counts"] = {"fit": int(len(fit_idx)), "test": int(len(test_idx))}
     elif pc.kind == "encoder":
         from dml.encoders.vit import ViT
