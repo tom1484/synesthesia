@@ -122,9 +122,17 @@ def probe(run: Run) -> None:
         inputs = {"images": {"dataset": cfg.collect.dataset, "manifest_digest": manifest_digest(root)},
                   "encoder": pc.encoder}
         if pc.encoder != "none":
-            state = torch.load(pretrained_dir(pc.encoder) / "encoder.pth", map_location="cpu")
-            state = state.get("model", state)
-            enc.load_state_dict({k[len("encoder."):]: v for k, v in state.items() if k.startswith("encoder.")})
+            path = pretrained_dir(pc.encoder) / "encoder.pth"
+            state = torch.load(path, map_location="cpu")
+            if "state_dict" in state:  # train_encoder's encoder.pth: the ViT alone, with its arch
+                if state.get("arch") != cfg.encoder.arch:
+                    raise ValueError(f"{path} is a {state.get('arch')} encoder; set encoder.arch={state.get('arch')}")
+                weights = state["state_dict"]
+            else:
+                state = state.get("model", state)
+                weights = {k[len("encoder."):]: v for k, v in state.items() if k.startswith("encoder.")}
+            enc.load_state_dict(weights, strict=True)
+            inputs["encoder_file"] = str(path)
         enc.to(device).eval()
         g = enc.grid
 
