@@ -12,7 +12,7 @@ values. Dead inputs, the observation entries constant in the policy's training d
 floor, e.g. touch sensors that never fire on the training shapes): the share of samples where one departs
 from its training value, the BC error on those samples and on the rest, and the BC error with the dead
 entries reset to their training value (does an input the policy never saw vary explain the error?). The BC
-error by the sample's step within its episode (the held-out sets record only the first 80 rounds per env).
+error by the sample's step within its episode.
 Writes metrics.json.
 """
 from __future__ import annotations
@@ -89,7 +89,7 @@ def check_bc(run: Run) -> None:
             "bc_dead_quiet": float(err[~fire].mean()) if (~fire).any() else None,
             "bc_dead_reset": float(((mu_reset - label) ** 2).sum(1).mean()),
             "per_object_dead_fire_share": {names[o]: float(fire[obj == o].mean()) for o in np.unique(obj)},
-            # the held-out sets hold each env's first 80 recording rounds only: early-episode states
+            # by step within the episode: is an error tied to the episode's stage? (2026-11-25: it was not)
             "per_step": {f"{lo}-{hi}": {"count": int(m.sum()), "bc": float(err[m].mean())}
                          for lo, hi in STEP_BINS for m in [(step >= lo) & (step < hi)] if m.any()},
         }
