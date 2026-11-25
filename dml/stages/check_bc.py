@@ -11,7 +11,8 @@ the share of entries beyond 5 (RGB policies clamp there, the point-cloud control
 values. Dead inputs, the observation entries constant in the policy's training data (std at the normalizer's
 floor, e.g. touch sensors that never fire on the training shapes): the share of samples where one departs
 from its training value, the BC error on those samples and on the rest, and the BC error with the dead
-entries reset to their training value (does an input the policy never saw vary explain the error?).
+entries reset to their training value (does an input the policy never saw vary explain the error?). The BC
+error by the sample's step within its episode (the held-out sets record only the first 80 rounds per env).
 Writes metrics.json.
 """
 from __future__ import annotations
@@ -26,6 +27,9 @@ from dml.data.splits import load_splits
 from dml.paths import dataset_dir, policy_checkpoint
 from dml.stages._main import Run, main
 from dml.stages.probe import load_pc_policy, load_rgb_policy, pick, read
+
+
+STEP_BINS = ((0, 20), (20, 80), (80, 200), (200, 400), (400, 10 ** 6))  # simulation step within the episode
 
 
 @torch.no_grad()
@@ -61,6 +65,7 @@ def check_bc(run: Run) -> None:
         sq = (mu - label) ** 2
         err = sq.sum(1)
         obj = read(data, "object_id", idx).astype(int)
+        step = read(data, "step", idx).astype(int)
         names = objects if objects else [str(i) for i in range(obj.max() + 1)]
         per_obj = {names[o]: float(sq[obj == o].sum(1).mean()) for o in np.unique(obj)}
         az = np.abs(z)
@@ -84,6 +89,9 @@ def check_bc(run: Run) -> None:
             "bc_dead_quiet": float(err[~fire].mean()) if (~fire).any() else None,
             "bc_dead_reset": float(((mu_reset - label) ** 2).sum(1).mean()),
             "per_object_dead_fire_share": {names[o]: float(fire[obj == o].mean()) for o in np.unique(obj)},
+            # the held-out sets hold each env's first 80 recording rounds only: early-episode states
+            "per_step": {f"{lo}-{hi}": {"count": int(m.sum()), "bc": float(err[m].mean())}
+                         for lo, hi in STEP_BINS for m in [(step >= lo) & (step < hi)] if m.any()},
         }
         r = out[f"{name}:{split}"]
         run.log(f"{name}:{split}: bc {r['bc']:.4f} (median {r['bc_median']:.4f}, p99 {r['bc_p99']:.3f}); "
