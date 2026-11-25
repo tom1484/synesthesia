@@ -113,8 +113,14 @@ def probe(run: Run) -> None:
             x_fit, x_test = read(fit, "student_obs", fit_idx), read(test, "student_obs", test_idx)
         else:
             x_fit, x_test = read(fit, "summary", fit_idx), read(test, "summary", test_idx)
+        if pc.get("with_obs", False) and pc.kind in ("depth", "pc"):
+            # The RGB fused vector already contains the student observation; the depth summary and the
+            # PointNet output do not, so this puts them on the same footing.
+            x_fit = np.concatenate([x_fit, read(fit, "student_obs", fit_idx)], axis=1)
+            x_test = np.concatenate([x_test, read(test, "student_obs", test_idx)], axis=1)
+            metrics["with_obs"] = True
         metrics["probes"] = probe_scores(x_fit, targets(fit, fit_idx), x_test, targets(test, test_idx))
-        if pc.kind != "depth":
+        if pc.kind != "depth" and not metrics.get("with_obs"):
             # Cosine agreement needs the two vectors in the same coordinates, which only the 3D-summary
             # target asks for, so an actions-only policy scores about 0 whatever it holds. A linear readout
             # of the summary (each entry standardized on the fit data, R^2 pooled) does not need that.

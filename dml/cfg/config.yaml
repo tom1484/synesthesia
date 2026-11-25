@@ -100,6 +100,7 @@ probe:               # dml.stages.probe: linear 3D probes and summary agreement 
   fit_dataset: paired-data-v1          # train split: training shapes
   test_dataset: paired-data-heldout-v1 # recorded on the held-out shapes (collect.objects=heldout)
   encoder: none      # kind encoder: a pretrained encoder's name, or none
+  with_obs: false    # kinds depth and pc: append the student observation to the features (as RGB fused has it)
   max_fit: 20000
   max_test: 10000
   batch_size: 256
