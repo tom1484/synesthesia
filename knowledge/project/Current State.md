@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-24 22:00 UTC
+Updated: 2026-11-25 02:10 UTC
 
 ## Current Objective
 
@@ -15,6 +15,39 @@ GPUs. Two headline questions:
 Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
+
+**Results inspection done (2026-11-25): [[project/Results Inspection Report]]** (plan:
+[[plans/Results Inspection]]). It supersedes readings below where they differ:
+
+- **Exp 1, answered:** on held-out shapes (500 episodes each), every RGB student matches or beats the
+  depth policy (6.28–6.63 turns against 5.95; 106–111%). Not explained by the depth side's calibration
+  noise (6.10 with the exact pose).
+- **Exp 2, answered on clean frames (null):**
+  - `act-3d` aligns the fused vector with the depth summary (cos 0.81) but adds no object information.
+  - 77% of the summary is linearly predictable from joints and touch alone. The `act` students already
+    hold as much object information as summary plus observation.
+  - `act-3d` fits the rest only on training shapes (readout 0.95 against 0.72 held-out).
+- **Exp 3:** frozen ≈ fine-tuned for `enc-dino-da`. The encoders alone read object position and spin
+  nearly as well as joints and touch. Cells missing.
+- **Exp 4:** valid measurement. RGB vs depth is confounded by training: the depth policy was trained
+  with 1 cm per-env calibration noise, RGB with none.
+- **Exp 5:** null.
+- **C:**
+  - Pretraining helps on expert labels (E5 − E1: +1.20 overall, +0.64 held-out; 1 seed).
+  - The students' held-out BC gap is real generalization, not a bug.
+  - E10's BC blow-up is one dead touch sensor (16) plus the missing clamp.
+- **B:**
+  - The noise conditions are correct on both sensors.
+  - Equal pixel damage is not equal input damage: point sets survive holes and images don't.
+  - Persistent object loss breaks the depth policy: 0.64 turns with over 95% of the object occluded,
+    against 3.76 for #5, and 0.76 with the object removed, against 3.25 for #10 on the same clouds.
+- **Measurement fixes:**
+  - agreement is now a linear readout (cosine needs shared coordinates);
+  - spin probes replace rot6 (symmetric shapes);
+  - RGB `object_hidden` leaks the silhouette.
+- **Proposed follow-ups (not started; need approval):** the report's table, priorities 1–2 first
+  (seeds for E1/E5 and held-out seeds for #1/#5/#6).
+
 
 Steps 1–9 are done (step 9 for the 10-policy starting table): `expert-v2`, `expert-demos-v1`, `depth-policy-v1` (CRR 853, 77% of the expert),
 `paired-data-v1` (640 k) and `paired-data-heldout-v1` (20 k), all in GCS. Step 9 starts from a 10-policy
@@ -230,8 +263,10 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. Watch `step6` and `policies-a`; read #1 and #10's validation losses; evaluate both (`driver=rgb` /
-   `driver=pc`, `task=axis_x_pc`, 500 episodes). `driver.kind=pc` has not run on a GPU yet.
-2. Step 7 on `x4090` once features exist; check the train_encoder settings against the pilot first.
-3. The `act-3d` weight sweep (`enc-dino`, a few weights, short runs), then policies #2–#9.
-4. Keep `x4090` running between steps (two lost GPUs); push every new dataset or model to GCS.
+1. Ask the user which follow-ups to run ([[project/Results Inspection Report]], "Proposed follow-ups").
+   Priority: seeds 1–2 of E1/E5 with held-out-only evals; held-out-only evals of seeds 1–2 of #1/#5/#6;
+   then #5 with camera jitter (Exp 4); then persistent blobs/dropout (B).
+2. Paper: Table 1 from the held-out-only evaluations (`h_*`); Figure 3 from the probes and summary
+   readouts (`probe3_*`, `probe4_*`); the noise reading from N1/N2.
+3. `x4090` is stopped with all data on disk and in GCS. Restart it only for the next queue, and expect
+   that it may not come back (two GPUs lost that way).

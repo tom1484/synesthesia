@@ -1,6 +1,9 @@
 # Results Inspection
 
-Status: **approved by the user 2026-11-24** ("Approved, run both phases and ping me when done"). Running.
+Status: **done 2026-11-25.** Approved by the user 2026-11-24 ("Approved, run both phases and ping me when
+done"). Results, verdicts and proposed follow-ups: [[project/Results Inspection Report]]. Added during
+the run: summary readout (agreement without shared coordinates), probes with the observation appended,
+the dead-input and per-step BC checks, and the depth policy with exact calibration (S1).
 
 Goal: for every question in [[project/Paper Plan]] and every side experiment, check the purpose and the
 settings again, then decide from the runs done so far whether it is **answered**, **partly answered**
