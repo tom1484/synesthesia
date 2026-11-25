@@ -113,6 +113,7 @@ evaluate:
   trace: false       # also write every step of every episode to eval/trace.npz
   objects: all       # all | train | heldout: the shapes evaluated (object-selection patch)
   occlusion_log: false  # noise.kind=occlude: log each episode's rectangle and the share of the object it hides
+  exact_calibration: false  # depth policy: turn depth into points with the camera's true pose (no 1 cm noise)
 
 # Inspection E (dml.stages.check_bc): BC error by action dimension and shape, observation size
 check_bc:

@@ -66,6 +66,20 @@ def evaluate(run: Run) -> None:
                 task.gym.set_camera_transform(0, env, gymapi.Transform(gymapi.Vec3(*map(float, p_)),
                                                                       gymapi.Quat(*map(float, q_))))
             run.log(f"depth camera moved {cam.shift_m} m and turned {cam.turn_deg} deg")
+        if e.get("exact_calibration", False):
+            # Inspection S1: upstream turns depth into points with a pose off by about 1 cm in x and y per
+            # env (its calibration noise, which the depth policy was trained with; the RGB camera has
+            # none). This uses the camera's true position instead.
+            if cam.get("shift_m") or cam.get("turn_deg"):
+                raise ValueError("evaluate.exact_calibration is for the unshifted camera")
+            true = [task.gym.get_camera_transform(task.sim, env, 0).p for env in task.envs]
+            true = torch.tensor([[p.x, p.y, p.z] for p in true], dtype=torch.float, device=task.device)
+            off = (task.camera_pose_tensor[:, :3] - true).norm(dim=1)
+            if float(off.max()) > 0.1:  # the noise is N(0, 1 cm) in x and y: anything larger is a frame mix-up
+                raise RuntimeError(f"camera transform not in the calibration's frame (offset {float(off.max()):.3f} m)")
+            task.camera_pose_tensor[:, :3] = true
+            run.log(f"exact calibration: pose error removed (was {off.mean() * 100:.2f} cm mean, "
+                    f"{off.max() * 100:.2f} cm max)")
     elif kind == "rgb":
         from omegaconf import OmegaConf
         from dml.sim.cameras import apply_fixed_colors, make_rig, policy_camera_poses
@@ -131,7 +145,8 @@ def evaluate(run: Run) -> None:
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
                        + (["obs_quat_wrap"] if e.obs_quat_wrap else [])
                        + ([f"noise={noise_kind}-{noise_level}"] if noise_kind != "none" else [])
-                       + ([f"objects={objects}"] if objects != "all" else []))
+                       + ([f"objects={objects}"] if objects != "all" else [])
+                       + (["exact_calibration"] if e.get("exact_calibration", False) else []))
     run.write_metrics({"policy": driver_inputs(cfg.driver), **m}, variant=variant, split=f"{objects}-objects")
 
 
