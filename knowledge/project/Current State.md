@@ -23,6 +23,17 @@ the follow-ups").** `x4090`'s GPU was taken while stopped, so three new 4090s; d
 (`noise.persistent`, `policy.obs_clamp`, `cameras.jitter_m`). Job files: one per queue, `/workspace/fu-*.jobs`.
 Each machine stops itself after its queues (`/workspace/final_stop.sh`, list in `/workspace/stop_wait.txt`).
 
+**Credit ran out ~06:55 UTC 2026-11-30** (Vast credit $0.35 at 06:42, burning ~$1.80/hr; the user was asked
+to add ~$15). Done and in GCS by then: FU2 held-out evals of #1 s1/s2, #5 s1/s2, #6 s1 (#6 s2 running);
+`train_pc-control-clamp_act_s0` + its all-shape eval (held-out eval running). Mid-run: E1 s1 and E5 s1
+(epoch ~6/20, `20261130-061029-train_rgb_{none,dino-da}_act-expert_s1`), ViT-S act (epoch ~4/20,
+`20261130-061045-train_rgb_dino-da-vits_act_s0`), jitter recording (821/2500 frames; cannot resume, rerun
+from scratch), persistent-noise evals. **Recovery:** `gpu start` each machine (if its GPU was taken, rent
+a new one and `vastai copy` the data off the stopped disk again); restart each queue with the jobs not
+yet in its `runs.tsv`. A training resumes when its new run dir holds the old `last.pth`: job command
+`bash -c "cp /workspace/checkpoints/<OLD RUN>/last.pth $MLINFRA_CKPT_DIR/ && python -m dml.stages.train_policy ..."`
+(or `ckpt pull <OLD RUN>` first on a new machine; checkpoints are pushed every 10 min).
+
 | Machine | Vast ID | Data | Queues: jobs |
 | --- | --- | --- | --- |
 | `fa1` (Texas) | 63267816 | `paired-expert-v1`, `-heldout-v1` | `fu-a1`, `fu-a2`: E1 and E5 seeds 1–2 (FU1), E10 with `obs_clamp=5` (FU4); each with all-shape and held-out evals and check_bc |
