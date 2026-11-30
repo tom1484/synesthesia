@@ -75,9 +75,7 @@ def load_rgb_policy(path, device) -> Tuple[torch.nn.Module, dict]:
 def load_pc_policy(path, device) -> Tuple[torch.nn.Module, dict]:
     from dml.policies.pointcloud import PointCloudPolicy
     state = torch.load(path, map_location="cpu")
-    model = PointCloudPolicy(state["obs_dim"], state["num_actions"], action_units=tuple(state["policy"]["action_units"]))
-    model.load_state_dict(state["model"])
-    return model.to(device).eval(), state
+    return PointCloudPolicy.from_checkpoint(state).to(device).eval(), state
 
 
 def probe(run: Run) -> None:

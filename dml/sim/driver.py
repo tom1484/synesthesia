@@ -72,10 +72,7 @@ class PointCloudDriver:
         from dml.policies.pointcloud import PointCloudPolicy
         state = torch.load(str(checkpoint), map_location="cpu")
         assert state["policy"].get("input") == "pointcloud", "not a point-cloud control checkpoint"
-        self.model = PointCloudPolicy(state["obs_dim"], state["num_actions"],
-                                      action_units=tuple(state["policy"]["action_units"]))
-        self.model.load_state_dict(state["model"])
-        self.model.to(task.rl_device).eval()
+        self.model = PointCloudPolicy.from_checkpoint(state).to(task.rl_device).eval()
         self.last_fused = None
 
     @torch.no_grad()

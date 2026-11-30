@@ -121,9 +121,7 @@ def load_rgb(run_id: str, device):
 def load_pc(run_id: str, device):
     from dml.policies.pointcloud import PointCloudPolicy
     state = torch.load(str(run_checkpoints_dir(run_id) / "best.pth"), map_location="cpu")
-    model = PointCloudPolicy(state["obs_dim"], state["num_actions"], action_units=tuple(state["policy"]["action_units"]))
-    model.load_state_dict(state["model"])
-    return model.to(device).eval()
+    return PointCloudPolicy.from_checkpoint(state).to(device).eval()
 
 
 def quantiles(x: List[float]) -> Dict[str, float]:

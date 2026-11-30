@@ -102,6 +102,14 @@ def collect(run: Run) -> None:
             run.log(f"labels: {cfg.driver.name}'s actions (it drives, stochastic={cfg.driver.stochastic})")
         cam_pos, cam_quat = policy_camera_poses(task.num_envs, cfg.cameras.shift_m, cfg.cameras.turn_deg,
                                                 np.random.default_rng(cfg.cameras.shift_seed))
+        jitter = float(cfg.cameras.get("jitter_m", 0.0) or 0.0)
+        if jitter:  # see cameras/policy.yaml: each env's camera off by N(0, jitter) in x and y, fixed
+            rng = np.random.default_rng(cfg.cameras.get("jitter_seed", 0))
+            cam_pos = cam_pos.copy()
+            cam_pos[:, :2] += (jitter * rng.normal(size=(len(cam_pos), 2))).astype(cam_pos.dtype)
+            off = np.linalg.norm(cam_pos[:, :2] - policy_camera_poses(1)[0][0, :2], axis=1)
+            run.log(f"policy camera jitter N(0, {jitter} m) in x and y per env: offset {off.mean() * 100:.2f} cm "
+                    f"mean, {off.max() * 100:.2f} cm max")
         rig.set_transforms(cam_pos, cam_quat)
         writer = ShardWriter(out, "paired", shard_size=c.shard_size,
                              omit=() if c.store_pointcloud else ("pointcloud",))

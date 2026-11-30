@@ -7,6 +7,10 @@ student observation and goes through the 512 -> 256 -> 256 MLP to the action mea
 (any coordinate equal to the palm-centre offset's) are replaced by the cloud's first point first, as
 upstream's BC trainer and the depth-policy driver do. The PointNet output is returned as "fused", so the
 3D-summary loss and the probes apply as they do to an RGB policy.
+
+`obs_clamp` (policy.obs_clamp): clamp the normalized observation to +-obs_clamp, as the RGB policy does
+(+-5). 0, the original control, does not clamp; an input the training data never moved then reaches
+the actor at its raw scale over the normalizer's floor (inspection S2, touch sensor 16).
 """
 from __future__ import annotations
 
@@ -32,8 +36,9 @@ def fill_padding(cloud: torch.Tensor) -> torch.Tensor:
 
 class PointCloudPolicy(nn.Module):
     def __init__(self, obs_dim: int, num_actions: int, action_units: Sequence[int] = (512, 256, 256),
-                 point_channels: int = 6):
+                 point_channels: int = 6, obs_clamp: float = 0.0):
         super().__init__()
+        self.obs_clamp = float(obs_clamp)
         self.local_mlp = nn.Sequential(nn.Linear(point_channels, 64), nn.GELU(), nn.Linear(64, SUMMARY_DIM))
         self.actor = mlp([SUMMARY_DIM + obs_dim, *action_units])
         self.mu = nn.Linear(action_units[-1], num_actions)
@@ -46,7 +51,17 @@ class PointCloudPolicy(nn.Module):
         self.obs_std.copy_(std.clamp(min=eps))
 
     def normalize(self, obs: torch.Tensor) -> torch.Tensor:
-        return (obs - self.obs_mean) / self.obs_std
+        x = (obs - self.obs_mean) / self.obs_std
+        return torch.clamp(x, -self.obs_clamp, self.obs_clamp) if self.obs_clamp > 0 else x
+
+    @classmethod
+    def from_checkpoint(cls, state: dict) -> "PointCloudPolicy":
+        """The model of a train_policy checkpoint (policy.input=pointcloud), weights loaded, on the CPU."""
+        p = state["policy"]
+        model = cls(state["obs_dim"], state["num_actions"], action_units=tuple(p["action_units"]),
+                    obs_clamp=float(p.get("obs_clamp", 0.0) or 0.0))
+        model.load_state_dict(state["model"])
+        return model
 
     def forward(self, cloud: torch.Tensor, obs: torch.Tensor) -> Dict[str, torch.Tensor]:
         """cloud (B, 808, 6), any float dtype; obs (B, obs_dim). Returns "mu" and "fused" (the PointNet

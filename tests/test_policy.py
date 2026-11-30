@@ -122,6 +122,12 @@ def test_train_policy_pointcloud_control(workspace, tmp_path):
     _main.main("train_policy", stage.train_policy, argv=argv)
     state = torch.load(tmp_path / "ckpt" / "last.pth", map_location="cpu")
     assert state["policy"]["input"] == "pointcloud" and "local_mlp.0.weight" in state["model"]
+    from dml.policies.pointcloud import PointCloudPolicy
+    assert PointCloudPolicy.from_checkpoint(state).obs_clamp == 0.0  # the original control: no clamp
+    state["policy"]["obs_clamp"] = 5.0
+    model = PointCloudPolicy.from_checkpoint(state)
+    far = model.obs_mean + 1e4 * model.obs_std  # an input far outside the training data
+    assert torch.allclose(model.normalize(far[None]), torch.full((1, model.obs_dim), 5.0))
     with pytest.raises(ValueError):              # the RGB-only dataset has no clouds
         make_paired(workspace / "datasets" / "pdn")
         _main.main("train_policy", stage.train_policy, argv=[a.replace("=pdc", "=pdn") for a in argv])

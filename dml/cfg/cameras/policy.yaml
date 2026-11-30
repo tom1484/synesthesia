@@ -12,3 +12,8 @@ fov: 69.4
 shift_m: 0.0
 turn_deg: 0.0
 shift_seed: 0
+# Paired recording only (inspection, Experiment 4): each env's camera moved by N(0, jitter_m) in x and y,
+# fixed for the recording, as upstream's per-env calibration noise for the depth policy (vec_task.py:
+# cam_pos.x/y += 0.01 * N(0, 1)). Evaluation keeps the exact pose.
+jitter_m: 0.0
+jitter_seed: 0

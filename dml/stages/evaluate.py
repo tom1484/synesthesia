@@ -48,6 +48,8 @@ def evaluate(run: Run) -> None:
     extra += object_subset_override(objects, list(cfg.splits.heldout))
     upstream = compose_upstream(list(cfg.task.upstream) + list(cfg.driver.get("upstream", [])) + [
         f"task.env.numEnvs={e.episodes}", f"seed={cfg.seed}", "headless=True"] + extra + list(e.overrides))
+    if cfg.get("cameras") is not None and cfg.cameras.get("jitter_m"):
+        raise ValueError("cameras.jitter_m is for paired recording; evaluation uses shift_m and turn_deg")
     task = make_task(upstream)
     if kind == "rl_games":
         driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)

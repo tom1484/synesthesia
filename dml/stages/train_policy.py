@@ -38,7 +38,8 @@ from dml.tracking import Tracker
 def build_policy(p, obs_dim: int, num_actions: int):
     if p.get("input", "rgb") == "pointcloud":  # the matched-budget depth control (decision 0017)
         from dml.policies.pointcloud import PointCloudPolicy
-        return PointCloudPolicy(obs_dim, num_actions, action_units=tuple(p.action_units))
+        return PointCloudPolicy(obs_dim, num_actions, action_units=tuple(p.action_units),
+                                obs_clamp=float(p.get("obs_clamp", 0.0) or 0.0))
     return RGBPolicy(obs_dim, num_actions, arch=p.arch, image_size=p.image_size, patch_size=p.patch_size,
                      token_dim=p.token_dim, fusion_hidden=p.fusion_hidden, action_units=tuple(p.action_units))
 

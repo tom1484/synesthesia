@@ -9,6 +9,8 @@ Kinds (`noise.kind`), each with a `level` (index into the per-kind level lists b
 - `dropout`: each pixel is lost independently with probability p, fresh every frame;
 - `blobs`: clustered holes, discs of radius `blob_radius` (fraction of the view's width) placed at
   random until they cover a fraction a of the depth camera's view on average, fresh every frame;
+  with `persistent` (dropout and blobs), each env's mask is drawn once per episode and held, like
+  `occlude`'s rectangle: errors that relative control cannot average out (inspection S5);
 - `occlude`: one rectangle covering a fraction a of the depth camera's view, fixed for an episode;
 - `depth_sensor`: depth error growing with distance squared, lost pixels on depth edges, quantization;
 - `rgb_sensor`: per-episode brightness and per-channel gain, blur, per-pixel Gaussian noise;
@@ -52,6 +54,9 @@ class PerceptionNoise:
         if self.kind not in KINDS:
             raise ValueError(f"noise.kind must be one of {KINDS}, not {self.kind!r}")
         self.cfg, self.level, self.n = cfg, int(cfg.get("level", 0)), num_envs
+        self.persistent = bool(cfg.get("persistent", False))
+        if self.persistent and self.kind not in ("dropout", "blobs"):
+            raise ValueError(f"noise.persistent applies to dropout and blobs, not {self.kind!r}")
         self.device = torch.device(device)
         self.gen = torch.Generator(device=self.device)
         self.gen.manual_seed(int(seed) + 7919 * int(cfg.get("seed", 0)))
@@ -101,6 +106,20 @@ class PerceptionNoise:
         self._remember(hook, progress, rects)
         return rects
 
+    def _held(self, hook: str, progress: Optional[torch.Tensor], draw) -> torch.Tensor:
+        """draw() (an (n, H, W) mask) every frame, or with `persistent` once per episode: redrawn only for
+        the envs whose episode started since this hook last ran."""
+        if not self.persistent:
+            return draw()
+        fresh = self._new_episodes(hook, progress)
+        mask = self._episode_state.get(hook, (None, None))[1]
+        if mask is None:
+            mask = draw()
+        elif bool(fresh.any()):
+            mask = torch.where(fresh[:, None, None], draw(), mask)
+        self._remember(hook, progress, mask)
+        return mask
+
     def _remember(self, hook: str, progress: Optional[torch.Tensor], value: Any) -> None:
         last = None if progress is None else progress.to(self.device).clone()
         self._episode_state[hook] = (last, value)
@@ -148,9 +167,9 @@ class PerceptionNoise:
         out = depth.clone()
         n, h, w = out.shape
         if self.kind == "dropout":
-            out[self._rand(n, h, w) < self._pick("dropout_p")] = LOST_DEPTH
+            out[self._held("depth", progress, lambda: self._rand(n, h, w) < self._pick("dropout_p"))] = LOST_DEPTH
         elif self.kind == "blobs":
-            out[self._blob_mask(h, w, 0.0, float(h))] = LOST_DEPTH
+            out[self._held("depth", progress, lambda: self._blob_mask(h, w, 0.0, float(h)))] = LOST_DEPTH
         elif self.kind == "occlude":
             out[self._rect_mask(self._rectangles("depth", progress), h, w, 0.0, float(h))] = LOST_DEPTH
         elif self.kind == "depth_sensor":
@@ -209,12 +228,12 @@ class PerceptionNoise:
         n, h, w, _ = rgb.shape
         if self.kind == "dropout":
             out = rgb.clone()
-            out[self._rand(n, h, w) < self._pick("dropout_p")] = 0
+            out[self._held("rgb", progress, lambda: self._rand(n, h, w) < self._pick("dropout_p"))] = 0
             return out
         if self.kind == "blobs":
             rows = w * depth_aspect
             out = rgb.clone()
-            out[self._blob_mask(h, w, (h - rows) / 2, rows)] = 0
+            out[self._held("rgb", progress, lambda: self._blob_mask(h, w, (h - rows) / 2, rows))] = 0
             return out
         if self.kind == "occlude":
             rows = w * depth_aspect  # same focal length: the depth view's rows in this image
@@ -267,4 +286,6 @@ def attach(task: Any, cfg: Any, seed: int = 0) -> Optional[PerceptionNoise]:
 def describe(cfg: Any) -> Tuple[str, str]:
     """(kind, level label) for logs and metrics variants."""
     kind = str(cfg.get("kind", "none"))
-    return kind, "" if kind == "none" else f"level{int(cfg.get('level', 0))}"
+    if kind == "none":
+        return kind, ""
+    return kind, f"level{int(cfg.get('level', 0))}" + ("-persistent" if cfg.get("persistent", False) else "")

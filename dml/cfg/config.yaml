@@ -42,6 +42,7 @@ noise:
   dropout_p: [0.1, 0.3, 0.5, 0.8, 0.95]  # dropout: probability a pixel is lost, every frame
   blob_area: [0.1, 0.3, 0.5]          # blobs: expected fraction of the depth view in holes, every frame
   blob_radius: 0.03                   # blobs: disc radius, fraction of the view width (about 2 cm at 0.5 m)
+  persistent: false                   # dropout, blobs: one mask per env per episode instead of every frame
   occlude_area: [0.1, 0.3, 0.5]       # occlude: one rectangle per episode, fraction of the depth view
   depth_ref_m: 0.5                    # depth_sensor: sigma = depth_sigma_m * (z / depth_ref_m)^2
   depth_sigma_m: [0.005, 0.01, 0.02]     # upstream trains with ~3 mm (0.6% of 0.5 m)
@@ -73,6 +74,7 @@ camera_cost:         # dml.stages.camera_cost: recording speed and size with the
 policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper Plan 2.4)
   dataset: paired-data-v1
   input: rgb         # rgb | pointcloud (the matched-budget depth control: the depth policy's PointNet, decision 0017)
+  obs_clamp: 0.0     # input=pointcloud: clamp the normalized observation to +-this (the RGB policy's 5); 0 = off
   encoder: none      # none (enc-none) | random-frozen (enc-random-frozen) | a pretrained encoder's name
   freeze: false      # Experiment 3: keep the encoder fixed (compression, fusion, actor still train)
   target: act        # act | act-3d

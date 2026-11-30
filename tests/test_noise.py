@@ -169,3 +169,28 @@ def test_object_hidden_removes_object_points_and_blacks_the_same_pixels():
     band = (224 - 168) // 2
     assert r[:, band + 71:band + 93, 94:140].all() and r.float().mean() < 0.05  # depth px 40 -> 93.3
     assert make("dropout", 0, n=2).points(pc, seg, torch.zeros(6)).equal(pc)
+
+
+@pytest.mark.parametrize("kind,level", [("dropout", 1), ("blobs", 1)])
+def test_persistent_masks_hold_for_an_episode_and_change_on_reset(kind, level):
+    cfg = OmegaConf.merge(CFG, {"kind": kind, "level": level, "persistent": True})
+    noise = PerceptionNoise(cfg, 8, "cpu", seed=0)
+    progress = torch.zeros(8, dtype=torch.long)
+    first_d = noise.depth(depth_images(8), progress).isnan()
+    first_r = noise.rgb(rgb_images(8), progress).sum(-1) == 0
+    assert torch.equal(noise.depth(depth_images(8), progress + 1).isnan(), first_d)
+    assert torch.equal(noise.rgb(rgb_images(8), progress + 1).sum(-1) == 0, first_r)
+    restarted = progress + 2
+    restarted[0] = 0  # env 0 starts a new episode
+    after_d = noise.depth(depth_images(8), restarted).isnan()
+    after_r = noise.rgb(rgb_images(8), restarted).sum(-1) == 0
+    assert not torch.equal(after_d[0], first_d[0]) and torch.equal(after_d[1:], first_d[1:])
+    assert not torch.equal(after_r[0], first_r[0]) and torch.equal(after_r[1:], first_r[1:])
+    # same coverage as the per-frame masks
+    target = CFG.dropout_p[level] if kind == "dropout" else CFG.blob_area[level]
+    assert abs(first_d.float().mean().item() - target) < 0.06
+
+
+def test_persistent_is_only_for_dropout_and_blobs():
+    with pytest.raises(ValueError):
+        PerceptionNoise(OmegaConf.merge(CFG, {"kind": "depth_sensor", "persistent": True}), 4, "cpu")
