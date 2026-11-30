@@ -459,7 +459,7 @@ $1.
 **Answered.** Held-out BC falls every epoch (0.287 → 0.060). CRR at epoch 10 exceeds epoch 20 by 1.9 SE
 (suggestive only).
 
-## Proposed follow-ups (not started)
+## Proposed follow-ups (started 2026-11-30; results below)
 
 | # | What | Answers | Cost |
 | --- | --- | --- | --- |
@@ -473,6 +473,32 @@ $1.
 
 Priority for the paper: 1 and 2, then 3, then 6. 4, 5 and 7 complete the grid but are unlikely to
 change a conclusion.
+
+## Follow-up results (partial; 2026-11-30)
+
+Run on `fa1`, `fa2`, `fb` from 05:36 UTC until Vast credit ran out at 06:57 UTC (all three stopped).
+
+**Follow-up 2, done: Exp 1 holds across seeds.** Held-out shapes, 500 episodes each (turns; SE about 0.20):
+
+| Policy | s0 | s1 | s2 | Mean | % of depth (5.95) |
+| --- | --- | --- | --- | --- | --- |
+| #1 RGB, no encoder, `act` | 6.44 | 6.66 | 6.50 | 6.53 | 110% |
+| #5 RGB, `enc-dino-da`, `act` | 6.28 | 6.45 | 6.36 | 6.36 | 107% |
+| #6 RGB, `enc-dino-da`, `act-3d` | 6.51 | 6.69 | 6.44 | 6.55 | 110% |
+
+All nine students beat the depth policy on held-out shapes, and the seed spread (0.09–0.13) is below the
+episode SE. Pretraining and `act-3d` stay null here: #1, #5 and #6 differ by at most 0.19.
+
+**Follow-up 4, half done: the clamp changes nothing on depth-labelled data.** #10 with `obs_clamp=5`:
+6.81 all shapes (unclamped 6.74), 5.77 held-out (5.87), as S2 predicted. The clamped E10 on expert labels,
+the case that matters, did not start.
+
+**Follow-up 6, 1 of 32:** the depth policy with persistent 10% blobs gets 7.58, against 7.78 per frame
+and 7.75 clean.
+
+**Not finished:** E1 and E5 seed 1 (stopped at epoch 7 of 20; `last.pth` in GCS), ViT-S `act` (epoch 5),
+the jitter recording (821 of 2,500 frames; does not resume), frozen-encoder cells, the rest of the
+persistent noise, and the #5-jitter shifts. Recovery steps: Current State.
 
 ## Runs added by this inspection
 
