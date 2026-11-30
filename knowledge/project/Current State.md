@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-30 05:45 UTC
+Updated: 2026-11-30 16:40 UTC
 
 ## Current Objective
 
@@ -23,22 +23,24 @@ the follow-ups").** `x4090`'s GPU was taken while stopped, so three new 4090s; d
 (`noise.persistent`, `policy.obs_clamp`, `cameras.jitter_m`). Job files: one per queue, `/workspace/fu-*.jobs`.
 Each machine stops itself after its queues (`/workspace/final_stop.sh`, list in `/workspace/stop_wait.txt`).
 
-**Credit ran out ~06:55 UTC 2026-11-30** (Vast credit $0.35 at 06:42, burning ~$1.80/hr; the user was asked
-to add ~$15). Done and in GCS by then: FU2 held-out evals of #1 s1/s2, #5 s1/s2, #6 s1 (#6 s2 running);
-`train_pc-control-clamp_act_s0` + its all-shape eval (held-out eval running). Mid-run: E1 s1 and E5 s1
-(epoch ~6/20, `20261130-061029-train_rgb_{none,dino-da}_act-expert_s1`), ViT-S act (epoch ~4/20,
-`20261130-061045-train_rgb_dino-da-vits_act_s0`), jitter recording (821/2500 frames; cannot resume, rerun
-from scratch), persistent-noise evals. **Recovery:** `gpu start` each machine (if its GPU was taken, rent
-a new one and `vastai copy` the data off the stopped disk again); restart each queue with the jobs not
-yet in its `runs.tsv`. A training resumes when its new run dir holds the old `last.pth`: job command
-`bash -c "cp /workspace/checkpoints/<OLD RUN>/last.pth $MLINFRA_CKPT_DIR/ && python -m dml.stages.train_policy ..."`
-(or `ckpt pull <OLD RUN>` first on a new machine; checkpoints are pushed every 10 min).
+**Credit ran out ~06:55 UTC 2026-11-30**; FU2 (all 6 held-out evals), `train_pc-control-clamp_act_s0` and
+its two evals, and `pnoise_depth-policy-v1_blobs0` finished first (in GCS). **Resumed 16:17 UTC** after the
+user topped up. `fa2` restarted; `fa1` and `fb` lost their GPUs while stopped (Vast: "Required resources are
+currently unavailable, state change queued"; the queued starts were cancelled with `vastai stop instance`),
+so two new 4090s, `fa3` and `fc`, get the data off the stopped disks with `vastai copy`. Interrupted
+trainings resume from the old run's `last.pth` and `best.pth` (job command
+`bash -c "cp /workspace/checkpoints/<OLD RUN>/{last,best}.pth $MLINFRA_CKPT_DIR/ && python -m dml.stages.train_policy ..."`;
+the log says "resumed from epoch N"). The jitter recording reruns from scratch. Job files (`fu-*r.jobs`) and
+helper scripts live in the session scratchpad and on each machine under `/workspace/`.
 
 | Machine | Vast ID | Data | Queues: jobs |
 | --- | --- | --- | --- |
-| `fa1` (Texas) | 63267816 | `paired-expert-v1`, `-heldout-v1` | `fu-a1`, `fu-a2`: E1 and E5 seeds 1–2 (FU1), E10 with `obs_clamp=5` (FU4); each with all-shape and held-out evals and check_bc |
-| `fa2` (Nevada) | 63267817 | `paired-data-v1`, `-heldout-v1` | `fu-b1`, `fu-b2`: #10 clamped (FU4), `enc-dino` frozen and random frozen × act/act-3d (FU5), ViT-S act (FU7); evals, held-out evals, probes |
-| `fb` (New Jersey) | 63267950 | records `paired-data-jitter-v1` | `fu-c1`: record with `cameras.jitter_m=0.01`, train #5 on it, `data push`; `fu-c2`: held-out evals of #1/#5/#6 seeds 1–2 (FU2), persistent blobs/dropout for the depth policy, #1, #6 (FU6); `fu-c3`: persistent noise for #5, then #5-jitter clean, held-out and the 6 shifts (FU3) |
+| `fa3` (Pennsylvania) | 63353334 | `paired-expert-v1`, `-heldout-v1` (copied off `fa1`'s stopped disk) | `fu-a1r`, `fu-a2r`: E1 and E5 seeds 1–2 (FU1; seed 1 resumes from epoch 7), E10 with `obs_clamp=5` (FU4); evals, held-out evals, check_bc |
+| `fa2` (Nevada) | 63267817 | `paired-data-v1`, `-heldout-v1` | `fu-b1r`, `fu-b2r`: `enc-dino` frozen and random frozen × act/act-3d (FU5; `dino-frozen_act-3d` resumes from epoch 6), ViT-S act (FU7; resumes from epoch 5); evals, held-out evals, probes |
+| `fc` (Netherlands) | 63353333 | records `paired-data-jitter-v1` | `fu-c1`: record with `cameras.jitter_m=0.01`, train #5 on it, `data push`; `fu-c2r`: the remaining 23 persistent blobs/dropout evals of the depth policy, #1, #6 (FU6), then 4 of #5-jitter's evals; `fu-c3r`: persistent noise for #5, then the other 4 of #5-jitter's evals (FU3) |
+
+`fa1` (63267816), `fb` (63267950) and `x4090` (61873323) are stopped, holding their disks; destroy them once
+the follow-ups are in GCS.
 
 **Results inspection done (2026-11-25): [[project/Results Inspection Report]]** (plan:
 [[plans/Results Inspection]]). It supersedes readings below where they differ:
