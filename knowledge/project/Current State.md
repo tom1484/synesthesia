@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-11-25 02:10 UTC
+Updated: 2026-11-30 05:45 UTC
 
 ## Current Objective
 
@@ -15,6 +15,19 @@ GPUs. Two headline questions:
 Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
+
+**Follow-ups 1–7 of the inspection report running (started 2026-11-30 ~05:36 UTC, user-approved: "run all
+the follow-ups").** `x4090`'s GPU was taken while stopped, so three new 4090s; datasets copied straight off
+`x4090`'s stopped disk with `vastai copy 61873323:/workspace/datasets/<name>/ <new id>:/workspace/datasets/<name>/`
+(~50 MB/s, a few cents per 100 GB, instead of ~$12.50 GCS egress per 104 GB dataset). Code: `6b435f3`
+(`noise.persistent`, `policy.obs_clamp`, `cameras.jitter_m`). Job files: one per queue, `/workspace/fu-*.jobs`.
+Each machine stops itself after its queues (`/workspace/final_stop.sh`, list in `/workspace/stop_wait.txt`).
+
+| Machine | Vast ID | Data | Queues: jobs |
+| --- | --- | --- | --- |
+| `fa1` (Texas) | 63267816 | `paired-expert-v1`, `-heldout-v1` | `fu-a1`, `fu-a2`: E1 and E5 seeds 1–2 (FU1), E10 with `obs_clamp=5` (FU4); each with all-shape and held-out evals and check_bc |
+| `fa2` (Nevada) | 63267817 | `paired-data-v1`, `-heldout-v1` | `fu-b1`, `fu-b2`: #10 clamped (FU4), `enc-dino` frozen and random frozen × act/act-3d (FU5), ViT-S act (FU7); evals, held-out evals, probes |
+| `fb` (New Jersey) | 63267950 | records `paired-data-jitter-v1` | `fu-c1`: record with `cameras.jitter_m=0.01`, train #5 on it, `data push`; `fu-c2`: held-out evals of #1/#5/#6 seeds 1–2 (FU2), persistent blobs/dropout for the depth policy, #1, #6 (FU6); `fu-c3`: persistent noise for #5, then #5-jitter clean, held-out and the 6 shifts (FU3) |
 
 **Results inspection done (2026-11-25): [[project/Results Inspection Report]]** (plan:
 [[plans/Results Inspection]]). It supersedes readings below where they differ:
