@@ -1,6 +1,6 @@
 # Results Inspection Report
 
-Date: 2026-11-25. Plan: [[plans/Results Inspection]] (approved 2026-11-24). Questions:
+Date: 2026-11-25; follow-ups 2026-11-30 (results at the end). Plan: [[plans/Results Inspection]] (approved 2026-11-24). Questions:
 [[project/Paper Plan]]. Earlier results: [[project/Current State]] and
 [[plans/Noise and Expert-Label Experiments]].
 
@@ -12,15 +12,15 @@ Every number below comes from a run in GCS (`gs://dml-final-512920-mlinfra/in-ha
 
 | Question | Verdict | One line |
 | --- | --- | --- |
-| Exp 1: can RGB match depth? | **Answered: yes on held-out shapes** | On held-out shapes (500 episodes each), every RGB student gets 6.28–6.63 turns against the depth policy's 5.95 ± 0.20 (106–111%). On training shapes RGB gets 94–97% of it. The expected pattern (a wider gap on held-out shapes) is reversed. The depth side's calibration noise does not explain it (6.10 with exact calibration). |
+| Exp 1: can RGB match depth? | **Answered: yes on held-out shapes** | On held-out shapes (500 episodes each), every RGB student gets 6.28–6.63 turns against the depth policy's 5.95 ± 0.20 (106–111%); 3-seed means 6.36–6.55 (107–110%). On training shapes RGB gets 94–97% of it. The expected pattern (a wider gap on held-out shapes) is reversed. The depth side's calibration noise does not explain it (6.10 with exact calibration). |
 | Exp 2: what does each distillation add? | **Answered on clean frames (null); mechanism answered** | Neither pretraining nor `act-3d` changes turns on clean frames (3 seeds, every effect within ±0.4 turns). `act-3d` aligns the fused vector with the 3D summary but adds no object information. 77% of the summary is predictable from joints and touch alone, and the RGB students already hold as much object information as summary plus observation. |
 | Exp 2 interaction | **Answered (nothing to interact) on depth labels** | Both main effects are null. On expert labels, pretraining does help (C). |
-| Exp 3: frozen or fine-tuned? | **Partly answered** | Frozen `enc-dino-da` ≈ fine-tuned, under both targets (1 seed). The `enc-dino` frozen and frozen-random cells were never run. |
-| Exp 4: camera shifts | **Measurement answered; RGB vs depth confounded** | Everything collapses by 4 cm or 5°. RGB is more fragile at 1 cm and 2°, but the depth policy was trained with 1 cm per-env calibration noise (S1, confirmed) and RGB with none. |
-| Exp 5: larger encoder | **Answered (null), 1 seed** | ViT-S gives no gain. The question assumed an RGB gap on held-out shapes, which does not exist. |
+| Exp 3: frozen or fine-tuned? | **Answered (null), 1 seed** | Frozen ≈ fine-tuned, and a frozen *random* ViT-Tiny does as well as frozen `enc-dino` or `enc-dino-da` (7.16–7.45 turns all shapes, 6.44–6.74 held-out). On clean frames with depth labels, pretrained features are not needed. |
+| Exp 4: camera shifts | **Answered: RGB's extra fragility was the training-noise confound** | Everything collapses by 4 cm or 10°. #5 retrained with the depth policy's 1 cm per-env jitter matches it at 2°, 5° and 10° and beats it at 1 and 2 cm (7.00 vs 6.45; 5.76 vs 3.93), at no clean cost (1 seed). |
+| Exp 5: larger encoder | **Answered (null), 1 seed** | ViT-S gives no gain under either target (`act`: 7.58 all, 6.41 held-out, against ViT-Tiny's 7.48 / 6.36). The question assumed an RGB gap on held-out shapes, which does not exist. |
 | A: depth policy at the students' budget | **Answered as a measurement; interpretation confounded** | 3.8–3.9 turns at the students' 12 M samples, against 7.30 for E1 copying the same expert with our recipe; it compares two recipes (S4). |
-| C: expert labels | **Partly answered** | Pretraining helps on expert labels: +1.20 turns overall and +0.64 on held-out shapes, against −0.16 on depth labels (1 seed). The RGB students' held-out BC anomaly is a real generalization gap in copying a privileged teacher, not a bug. E10's is the dead touch sensor plus the missing clamp (BC 280 → 1.36 with it reset). |
-| B: perception noise | **Answered, with corrected reading** | The conditions do change both sensors' inputs as specified (N1). Equal pixel damage is not equal input damage: dropout and blobs thin a point set but corrupt an image. Fresh-per-frame masks also favour the depth policy (S5). |
+| C: expert labels | **Answered (3 seeds)** | Pretraining helps on expert labels: E5 − E1 = +1.09 turns overall (6.7 SE) and +0.56 on held-out shapes (3.4 SE), against −0.17 on depth labels. With the ±5 clamp, E10's held-out BC falls to 1.18 but its closed loop is unchanged (5.68 all, 4.83 held-out): the point-cloud control is the weakest copier of the expert at this budget. The RGB students' held-out BC anomaly is a real generalization gap in copying a privileged teacher, not a bug. |
+| B: perception noise | **Answered, with corrected reading** | The conditions do change both sensors' inputs as specified (N1). Equal pixel damage is not equal input damage: dropout and blobs thin a point set but corrupt an image. Persistent (per-episode) masks change the depth policy by at most 4% and cost RGB more, so fresh-per-frame masks did not favour the depth policy (S5 refuted). |
 | Vision removed (new) | **Answered** | All policies need vision (blind: 0.1–2.7 turns). Hiding only the object collapses the depth policy (0.76 turns). The point-cloud control on the same input keeps 3.25, so this dependence comes from upstream's training, not from the modality. |
 | Overfitting check | **Answered** | No BC overfitting. CRR at epoch 10 exceeds epoch 20 by 1.9 SE (suggestive only). |
 
@@ -47,11 +47,11 @@ The Phase 1 audit read each run's command, `config.yaml`, logs and source snapsh
 
 | Suspicion | Verdict | Evidence |
 | --- | --- | --- |
-| S1: clean conditions differ between the sensors | **Confirmed in code; no effect on clean scores** | `vec_task.py`: each env's pose used to turn depth into points is off by N(0, 1 cm) in x and y (measured: 1.23 cm mean, 3.18 cm max), fixed at env creation. The depth policy was trained with it; the RGB camera sits at the exact pose. With the true pose (`evaluate.exact_calibration`): held-out 6.10 ± 0.20 against 5.95 ± 0.20; all shapes 7.74 against 7.75 (CRR 842 against 841). It still matters for Exp 4. |
+| S1: clean conditions differ between the sensors | **Confirmed in code; no effect on clean scores** | `vec_task.py`: each env's pose used to turn depth into points is off by N(0, 1 cm) in x and y (measured: 1.23 cm mean, 3.18 cm max), fixed at env creation. The depth policy was trained with it; the RGB camera sits at the exact pose. With the true pose (`evaluate.exact_calibration`): held-out 6.10 ± 0.20 against 5.95 ± 0.20; all shapes 7.74 against 7.75 (CRR 842 against 841). It explains Exp 4's RGB fragility: #5 trained with the same jitter is as robust as the depth policy (follow-up 3). |
 | S2: the point-cloud control lacks the ±5 input clamp | **Confirmed; it matters only on expert-driven held-out data** | `PointCloudPolicy.normalize` has no clamp. On depth-driven data the largest input is \|z\| = 21 and held-out BC is 0.090 (val 0.095). On expert-driven held-out data, inputs reach 1e5 and BC averages 280 (median 0.72). Resetting the one dead touch input brings it to 1.36. |
 | S3: padding on clean frames | **Moot** | Clean frames always have ≥ 716 in-box points (median 807; 22,464 frames), so repeat padding never runs on them. Upstream also replaces padding points before PointNet (`fill_padding`). |
 | S4: step A compares recipes | **Stands** (no new runs) | See A. |
-| S5: masks differ between the sensors | **Partly**: same distribution; fresh draws every frame, and this matters | Shared-geometry IoU between the two sensors' masks: blobs 0.77–0.83, occlusion 0.93–0.97 (view resolution). Per-frame masks give uncorrelated errors, which relative control averages out; persistent ones accumulate (B). |
+| S5: masks differ between the sensors | **Same distribution; fresh draws every frame, which does not favour depth** (follow-up 6) | Shared-geometry IoU between the two sensors' masks: blobs 0.77–0.83, occlusion 0.93–0.97 (view resolution). Per-frame masks give uncorrelated errors, which relative control averages out; persistent ones accumulate (B). |
 | Do blobs and dropout really change the point cloud? (your example) | **Yes, as specified, and the cloud barely changes** | Object pixels lost match the nominal level: dropout 9.8/29.8/50.5/80.0/94.9% (nominal 10/30/50/80/95), blobs 9.7/30.0/50.4%. After farthest-point sampling, object coverage within 1 cm stays 0.80–0.99 until 80% dropout. See N1. |
 | Agreement metric (new) | **Flawed as planned; replaced** | Cosine between the fused vector and the summary needs shared coordinates. Only `act-3d` asks for them, so `act` scores about 0 whatever it holds (0.00 ± 0.02 measured). A linear readout of the summary replaces it. |
 | Rotation probe target (new) | **Flawed as planned; replaced** | The full orientation (rot6) scores R² ≈ 0.05 for every representation, the student observation included. The shapes look the same every 90° or 180° about the spin axis. cos/sin of 2θ and 4θ (`spin_2x`, `spin_4x`) are the visible part. |
@@ -459,7 +459,7 @@ $1.
 **Answered.** Held-out BC falls every epoch (0.287 → 0.060). CRR at epoch 10 exceeds epoch 20 by 1.9 SE
 (suggestive only).
 
-## Proposed follow-ups (started 2026-11-30; results below)
+## Proposed follow-ups (all done 2026-11-30; results below)
 
 | # | What | Answers | Cost |
 | --- | --- | --- | --- |
@@ -474,11 +474,30 @@ $1.
 Priority for the paper: 1 and 2, then 3, then 6. 4, 5 and 7 complete the grid but are unlikely to
 change a conclusion.
 
-## Follow-up results (partial; 2026-11-30)
+## Follow-up results (2026-11-30)
 
-Run on `fa1`, `fa2`, `fb` from 05:36 UTC until Vast credit ran out at 06:57 UTC (all three stopped).
+All 7 follow-ups ran on `fa1`/`fa2`/`fb` (05:36–06:57 UTC, until Vast credit ran out) and `fa2`/`fa3`/`fc`
+(16:17 UTC 2026-11-30 to 01:05 UTC 2026-12-01). Interrupted trainings resumed from their last epoch
+(`last.pth` copied into the new run). Every job (95, counting the 10 that finished before the outage) exited 0 and is in GCS (`20261130-*` and
+`20261201-*`). Turns per episode, 500 episodes, SE about 0.20 unless noted.
 
-**Follow-up 2, done: Exp 1 holds across seeds.** Held-out shapes, 500 episodes each (turns; SE about 0.20):
+**Follow-up 1: pretraining helps on expert labels, across 3 seeds.**
+
+| Policy | All shapes s0 / s1 / s2 | Mean | Held-out-only s0 / s1 / s2 | Mean | % of depth (5.95) |
+| --- | --- | --- | --- | --- | --- |
+| E1 none, `act`, expert labels | 7.30 / 7.10 / 7.14 | 7.18 | 5.99 / 6.02 / 6.19 | 6.07 | 102% |
+| E5 `enc-dino-da`, `act`, expert labels | 8.50 / 8.11 / 8.19 | 8.27 | 6.63 / 6.74 / 6.50 | 6.62 | 111% |
+| E5 − E1 | +1.20 / +1.01 / +1.05 | **+1.09** (6.7 SE) | +0.64 / +0.72 / +0.31 | **+0.56** (3.4 SE) | |
+
+- On depth labels the same contrast (#5 − #1, held-out, 3 seeds) is −0.17. The interaction C asked
+  about is real: pretraining matters when the target is the privileged expert.
+- SE of a 3-seed mean difference from episode noise: 0.2 × √(2/3) ≈ 0.16. The seed SDs (all shapes 0.11
+  for E1, 0.21 for E5; held-out 0.11 and 0.12) are about one episode SE, so this is not optimistic. Every
+  seed's difference is positive.
+- The held-out BC anomaly replicates: final-epoch held-out BC 2.53 / 2.53 for E1 s1 / s2, 2.23 / 2.02
+  for E5 s1 / s2 (val BC 0.11 for all four; `check_bc` agrees).
+
+**Follow-up 2: Exp 1 holds across seeds.** Held-out shapes:
 
 | Policy | s0 | s1 | s2 | Mean | % of depth (5.95) |
 | --- | --- | --- | --- | --- | --- |
@@ -489,16 +508,84 @@ Run on `fa1`, `fa2`, `fb` from 05:36 UTC until Vast credit ran out at 06:57 UTC 
 All nine students beat the depth policy on held-out shapes, and the seed spread (0.09–0.13) is below the
 episode SE. Pretraining and `act-3d` stay null here: #1, #5 and #6 differ by at most 0.19.
 
-**Follow-up 4, half done: the clamp changes nothing on depth-labelled data.** #10 with `obs_clamp=5`:
-6.81 all shapes (unclamped 6.74), 5.77 held-out (5.87), as S2 predicted. The clamped E10 on expert labels,
-the case that matters, did not start.
+**Follow-up 3: with the depth policy's calibration noise, RGB is as robust to camera shifts.**
+`paired-data-jitter-v1`: `paired-data-v1`'s recipe with the policy camera moved by N(0, 1 cm) in x and y
+per env (measured offset 1.26 cm mean, 3.93 cm max; 640,000 samples, in GCS). #5's recipe trained on it.
+All shapes:
 
-**Follow-up 6, 1 of 32:** the depth policy with persistent 10% blobs gets 7.58, against 7.78 per frame
-and 7.75 clean.
+| Policy | Clean | 1 cm | 2 cm | 4 cm | 2° | 5° | 10° |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| depth policy (trained with 1 cm per-env calibration noise) | 7.75 | 6.45 | 3.93 | 1.73 | 6.81 | 3.44 | 1.30 |
+| #5, exact camera pose | 7.38 | 5.22 | 2.96 | 1.16 | 4.30 | 1.48 | 1.05 |
+| #5-jitter, N(0, 1 cm) per env | 7.29 | 7.00 | 5.76 | 2.27 | 6.74 | 3.38 | 1.12 |
 
-**Not finished:** E1 and E5 seed 1 (stopped at epoch 7 of 20; `last.pth` in GCS), ViT-S `act` (epoch 5),
-the jitter recording (821 of 2,500 frames; does not resume), frozen-encoder cells, the rest of the
-persistent noise, and the #5-jitter shifts. Recovery steps: Current State.
+- Jitter costs nothing clean: 7.29 all shapes, 6.65 held-out-only (#5: 7.38 / 6.28; 3-seed 7.48 / 6.36).
+- It removes RGB's extra fragility: equal to the depth policy at 2°, 5° and 10°, better at 1 cm (+0.55,
+  about 2 SE) and 2 cm (+1.83). Everything still collapses by 4 cm and 10°.
+- Exp 4's "RGB is more fragile" was S1, the training-noise difference, not the modality. 1 seed.
+
+**Follow-up 4: the clamp fixes E10's BC, not its closed loop.**
+
+| Run | Val BC | Held-out BC | All shapes | Held-out-only |
+| --- | --- | --- | --- | --- |
+| #10 point-cloud control, depth labels (unclamped / clamped) | – | 0.090 / – | 6.74 / 6.81 | 5.87 / 5.77 |
+| E10 point-cloud control, expert labels (unclamped / clamped) | 0.36 / 0.36 | 280 / 1.18 | 5.69 / 5.68 | 4.62 / 4.83 |
+
+- S2 is closed: with `obs_clamp=5`, E10's held-out BC is 1.18, below the RGB students' 2.0–2.5.
+- Closed loop is unchanged (+0.21 held-out, about 1 SE). E10 copies the expert worst at this budget:
+  val BC 0.36 against 0.11 for the RGB students, and 5.68 against E1's 7.18 and E5's 8.27. On expert
+  labels the RGB students beat the point-cloud control on the same data (1 seed for E10).
+
+**Follow-up 5: a frozen random encoder is as good as a frozen pretrained one.** 1 seed (seed 0):
+
+| Frozen encoder | `act`: all / held-out-only | `act-3d`: all / held-out-only |
+| --- | --- | --- |
+| `enc-dino-da` (#7, #8) | 7.36 / 6.44 | 7.32 / – |
+| `enc-dino` | 7.41 / 6.59 | 7.38 / 6.56 |
+| random weights | 7.45 / 6.74 | 7.16 / 6.55 |
+| fine-tuned `enc-dino-da` (#5, #6; 3-seed means) | 7.48 / 6.36 | 7.47 / 6.55 |
+
+- All eight cells lie within 0.32 turns (all shapes) and 0.38 (held-out), about 1–2 SE.
+- Probes (held-out R², position / spin 4θ / object − fingertips): frozen random `act` 0.849 / 0.706 /
+  0.932; frozen `enc-dino` `act` 0.852 / 0.700 / 0.933; #7 0.854 / 0.709 / 0.934. The `act-3d` cells
+  agree with the summary at cos 0.80–0.81, the `act` cells at −0.03 to −0.02 (summary readout 0.716–0.774).
+- Reading: on clean frames with depth labels, the image encoder's pretrained features are not what
+  control uses. A frozen random ViT-Tiny plus the trained fusion recovers as much object state as
+  anything else. Pretraining earns its keep only under noise (B) and on expert labels (C). Frozen
+  random encoders were not tested under noise.
+
+**Follow-up 6: persistent masks do not favour RGB; the depth policy barely notices them.** CRR, seed-0
+policies, same masks for both sensors; per-frame (from B) → persistent (one mask per episode, redrawn at
+reset; `noise.persistent=true`). CRR SE about 20.
+
+| Policy | Clean | Blobs 10 / 30 / 50% | Dropout 10 / 30 / 50 / 80 / 95% |
+| --- | --- | --- | --- |
+| depth policy, per frame | 841 | 846 / 834 / 794 | 840 / 855 / 875 / 785 / 456 |
+| depth policy, persistent | | 825 / 818 / 775 | 851 / 832 / 842 / 768 / 438 |
+| #1 none, `act`, per frame | 819 | 530 / 116 / 58 | 591 / 89 / 34 / 21 / 20 |
+| #1, persistent | | 455 / 104 / 57 | 573 / 117 / 41 / 19 / 21 |
+| #5 `enc-dino-da`, `act`, per frame | 804 | 653 / 458 / 373 | 710 / 427 / 323 / 306 / 309 |
+| #5, persistent | | 596 / 374 / 288 | 682 / 387 / 271 / 225 / 260 |
+| #6 `enc-dino-da`, `act-3d`, per frame | 812 | 562 / 259 / 226 | 673 / 380 / 256 / 201 / 200 |
+| #6, persistent | | 436 / 176 / 141 | 647 / 287 / 202 / 137 / 146 |
+
+- The depth policy loses at most 4% (33 CRR at 50% dropout, under 2 SE) from making the masks persistent.
+  RGB loses more under blobs: #5 9–23% at 10–50%, #6 22–38%, #1 0–14%. S5's worry, that fresh per-frame masks let relative control average
+  the depth policy's errors away, is refuted: if anything per-frame masks were kinder to RGB.
+- B's ranking holds under persistent masks: the depth policy far ahead, #5 the best RGB policy at every
+  level, #6 above #1 except at 10% blobs. `act-3d`'s robustness cost (#6 below #5) replicates on a fresh
+  set of masks (same trained policies, so not a new training seed).
+
+**Follow-up 7: ViT-S `act` gives no gain.** `enc-dino-da-vits`, `act`: 7.58 all shapes, 6.41
+held-out-only (ViT-Tiny #5: 7.48 / 6.36, 3-seed means; ViT-S `act-3d` #9: 7.32 all). Probes 0.823 / 0.668
+/ 0.916 (position / spin 4θ / object − fingertips), the same as #5 (0.823 / 0.676 / 0.918).
+
+**Run names** (all `train_*` followed by `eval_*` and `h_*` of the same name):
+`*-train_rgb_{none,dino-da}_act-expert_s{1,2}`, `*-bc_*-expert_*`, `*-train_pc-control-clamp_act{,-expert}_s0`,
+`*-train_rgb_{dino,random}-frozen_{act,act-3d}_s0` with `*-probe3_*`, `*-train_rgb_dino-da-vits_act_s0`,
+`*-collect_paired-data-jitter-v1`, `*-train_rgb_dino-da-jitter_act_s0` with
+`*-eval_cam_rgb_dino-da-jitter_act_s0_{shift1cm,shift2cm,shift4cm,turn2deg,turn5deg,turn10deg}`,
+`*-pnoise_{depth-policy-v1,rgb_none_act,rgb_dino-da_act,rgb_dino-da_act-3d}_{blobs0-2,dropout0-4}`.
 
 ## Runs added by this inspection
 
