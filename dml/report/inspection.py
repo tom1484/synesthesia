@@ -32,15 +32,16 @@ def classify(name: str) -> Optional[Dict[str, str]]:
     pats = [
         (rf"^noisefix_(?P<p>.+)_(?P<c>{NOISE})$", {"fix": "1"}),
         (rf"^noise_(?P<p>.+)_(?P<c>{NOISE})$", {}),
-        (rf"^eval_cam_(?P<p>.+)_(?P<c>{SHIFT})$", {}),
-        (r"^h_(?P<p>.+)$", {"c": "clean", "objects": "heldout"}),
+        (rf"^pnoise_(?P<p>.+)_(?P<c>{NOISE})$", {"persist": "1"}),  # one mask per episode (noise.persistent)
+        (rf"^eval_cam_(?P<p>.+?)(?:_s(?P<seed>\d))?_(?P<c>{SHIFT})$", {}),
+        (r"^h_(?P<p>.+?)(?:_s(?P<seed>\d))?$", {"c": "clean", "objects": "heldout"}),
         (r"^occl_(?P<p>.+)$", {"c": "occlude1-logged"}),
         (r"^vis_(?P<p>.+)_(?P<c>blind|object_hidden)$", {}),
         (r"^eval_depth_it5000b?_dml$", {"p": "depth-policy-v1", "c": "clean"}),
         (r"^eval_depth_clean_fix$", {"p": "depth-policy-v1", "c": "clean-fixcheck"}),
         (r"^eval_depth_it(?P<it>\d+)b$", {"c": "clean"}),
         (r"^eval_rgb_dino_act-3d-ho_s0_ep(?P<ep>\d+)$", {"p": "rgb_dino_act-3d", "c": "clean", "seed": "0ho"}),
-        (r"^eval_(?P<p>(?:rgb|pc-control)_.+?)_s(?P<seed>\d)(?:_ep(?P<ep>\d+))?$", {"c": "clean"}),
+        (r"^eval_(?P<p>(?:rgb|pc-control(?:-clamp)?)_.+?)_s(?P<seed>\d)(?:_ep(?P<ep>\d+))?$", {"c": "clean"}),
     ]
     for pat, extra in pats:
         m = re.match(pat, name)
@@ -51,6 +52,8 @@ def classify(name: str) -> Optional[Dict[str, str]]:
                 d["p"] = f"depth-policy-v1@it{d.pop('it')}"
             if "ep" in d:
                 d["p"] = f"{d['p']}@ep{d.pop('ep')}"
+            if d.pop("persist", None):
+                d["c"] = f"persistent-{d['c']}"
             d.setdefault("seed", "0")
             d.setdefault("objects", "all")
             if "sweep" in d["p"]:
@@ -138,12 +141,24 @@ def table_clean(runs) -> str:
 
 
 def table_heldout(runs) -> str:
-    rows = ["| Policy | Episodes | Turns | CRR | Success | Survival (s) | Tilt | Drift | Fall |",
-            "| --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
-    for r in sorted((r for r in runs if r["objects"] == "heldout"), key=lambda r: r["p"]):
-        a = r["all"]
-        rows.append(f"| {r['p']} | {a['n']} | {fmt(a['turns'], a['turns_se'], 2)} | {fmt(a['crr'], a['crr_se'])} | "
-                    f"{fmt(100 * a['success'], 100 * a['success_se'])}% | {fmt(a['seconds'], d=1)} | {a['tilt']:.2f} | {a['drift']:.2f} | {a['fall']:.2f} |")
+    """One row per policy; with several seeds, turns per seed and the seed mean (SE over seeds), the rest averaged."""
+    rows = ["| Policy | Seeds | Turns per seed | Turns | CRR | Success | Survival (s) | Tilt | Drift | Fall |",
+            "| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |"]
+    groups = defaultdict(dict)
+    for r in runs:
+        if r["objects"] == "heldout" and r["c"] == "clean":
+            groups[r["p"]][r["seed"]] = r  # a later run of the same seed replaces an earlier one
+    for p in sorted(groups):
+        g = [groups[p][k] for k in sorted(groups[p])]
+        per_seed = " / ".join(f"{x['all']['turns']:.2f}" for x in g)
+        if len(g) == 1:
+            a = g[0]["all"]
+            turns = fmt(a["turns"], a["turns_se"], 2)
+        else:
+            turns = fmt(*seed_mean([x["all"]["turns"] for x in g]), 2)
+        avg = {k: float(np.mean([x["all"][k] for x in g])) for k in ("crr", "success", "seconds", "tilt", "drift", "fall")}
+        rows.append(f"| {p} | {len(g)} | {per_seed} | {turns} | {fmt(avg['crr'])} | {fmt(100 * avg['success'])}% | "
+                    f"{fmt(avg['seconds'], d=1)} | {avg['tilt']:.2f} | {avg['drift']:.2f} | {avg['fall']:.2f} |")
     return "\n".join(rows)
 
 
@@ -195,6 +210,7 @@ def main(root: str) -> None:
     runs = load(root)
     grid = [f"rgb_{c}" for c in ("none_act", "none_act-3d", "dino_act", "dino_act-3d", "dino-da_act", "dino-da_act-3d")]
     noise_pols = ["depth-policy-v1"] + grid + ["rgb_none_act-expert", "rgb_dino-da_act-expert", "pc-control_act-expert"]
+    persist_pols = ["depth-policy-v1", "rgb_none_act", "rgb_dino-da_act", "rgb_dino-da_act-3d"]
     noise_conds = ["clean"] + [f"blobs{i}" for i in range(3)] + [f"occlude{i}" for i in range(3)] + \
                   [f"dropout{i}" for i in range(5)] + [f"depth_sensor{i}" for i in range(3)] + [f"rgb_sensor{i}" for i in range(3)]
     print("## Clean evaluations (500 episodes over all 16 shapes; held-out = 4 shapes, about 123 episodes)\n")
@@ -205,9 +221,14 @@ def main(root: str) -> None:
         for split in ("all", "held"):
             print(f"\n## Noise: {key}, {split} shapes (seed 0)\n")
             print(table_conditions(runs, noise_conds, noise_pols, key, split))
+    persist_conds = [f"{q}{c}" for c in [f"blobs{i}" for i in range(3)] + [f"dropout{i}" for i in range(5)]
+                     for q in ("", "persistent-")]
+    for key in ("turns", "crr"):
+        print(f"\n## Noise, fresh mask every frame against one mask per episode (persistent-): {key}, all shapes (seed 0)\n")
+        print(table_conditions(runs, ["clean"] + persist_conds, persist_pols, key, "all"))
     shift_conds = ["clean", "shift1cm", "shift2cm", "shift4cm", "turn2deg", "turn5deg", "turn10deg"]
     print("\n## Camera shifts: turns, all shapes (seed 0)\n")
-    print(table_conditions(runs, shift_conds, ["depth-policy-v1"] + grid, "turns", "all"))
+    print(table_conditions(runs, shift_conds, ["depth-policy-v1"] + grid + ["rgb_dino-da-jitter_act"], "turns", "all"))
     print("\n## Vision removed: turns, all shapes\n")
     print(table_conditions(runs, ["clean", "blind", "object_hidden", "occlude1", "occlude1-logged"],
                            ["depth-policy-v1", "rgb_none_act", "rgb_dino-da_act", "rgb_none_act-expert", "rgb_dino-da_act-expert",
