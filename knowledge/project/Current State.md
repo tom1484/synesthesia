@@ -17,8 +17,8 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 ## Active Work
 
 **Follow-ups 1–7 of the inspection report: done 2026-12-01 01:05 UTC** (user-approved 2026-11-30: "run
-all the follow-ups"). Results and updated verdicts: [[project/Results Inspection Report]], section
-"Follow-up results". Headlines: pretraining helps on expert labels across 3 seeds (E5 − E1 +1.09 all
+all the follow-ups"). Results are folded into every section of [[project/Results Inspection Report]] (one table of every
+policy: "All policies at a glance"). Headlines: pretraining helps on expert labels across 3 seeds (E5 − E1 +1.09 all
 shapes, +0.56 held-out); #5 trained with the depth policy's 1 cm per-env camera jitter is as robust to
 camera shifts as the depth policy (Exp 4's RGB fragility was S1); a frozen random ViT-Tiny matches frozen
 pretrained encoders on clean frames; persistent masks barely change the depth policy and hurt RGB more
