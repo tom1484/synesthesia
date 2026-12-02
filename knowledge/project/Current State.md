@@ -30,9 +30,9 @@ had lost their GPUs, so `fa3` and `fc` replaced them (data via `vastai copy` off
 GCS). Interrupted trainings resumed with `bash -c "cp /workspace/checkpoints/<OLD RUN>/{last,best}.pth
 $MLINFRA_CKPT_DIR/ && python -m dml.stages.train_policy ..."`.
 
-**Instances:** all stopped. `fa2` (63267817), `fa3` (63353334), `fc` (63353333) stopped themselves after
-their uploads; `fa1` (63267816), `fb` (63267950), `x4090` (61873323) and `work` (61611896) were already
-stopped. Everything on them is in GCS; their disks still bill storage until destroyed (ask the user first).
+**Instances:** none. All seven (`fa1`, `fa2`, `fa3`, `fb`, `fc`, `x4090`, `work`) were destroyed at the
+user's request at 17:33 UTC 2026-12-02, after checking that all 85 follow-up runs (each training with
+`best.pth` and `last.pth`) and `paired-data-jitter-v1` are in GCS. The next step rents fresh machines.
 
 **Results inspection done (2026-11-25): [[project/Results Inspection Report]]** (plan:
 [[plans/Results Inspection]]). It supersedes readings below where they differ:
@@ -250,25 +250,18 @@ Then: encoder probes; evaluations (step 10).
 
 ## Instances and budget
 
-- **`rec`** (61729770): **destroyed** 2026-11-21 ~04:10 UTC. Its GPU was rented by someone else while it
-  was stopped (`gpu start` hung; Vast: "Required resources are currently unavailable, state change
-  queued"; the queued start was cancelled with `vastai stop instance`). Everything needed was in GCS.
-  **Lesson:** stopping between steps can lose the machine; push a dataset to GCS before any stop.
-- **`w4090`** (61765642): **stopped, GPU taken.** `gpu start` at 22:45 UTC 2026-11-21 got "Required
-  resources are currently unavailable, state change queued", like `rec`; the queued start was cancelled
-  (`vastai stop instance`). Its disk (billed) holds `expert-demos-v1`, `pretrained/expert-v2` and the BC
-  run, all also in GCS. Destroy once the user agrees.
-- **Lesson (twice now):** a stopped Vast instance often cannot be restarted. Keep a machine running
-  from one step straight into the next, push anything needed to GCS, and use `--stop-instance` only
-  where the next step will run elsewhere anyway.
-- **`t4090`** (offer 58010958; RTX 4090, Ryzen 9 7950X3D, 31 GB RAM, 300 GB disk, Türkiye, $0.483/hr):
-  being launched for the step-9 cost measurement, then steps 8, 6 and 7.
-- **`b4090`** (61551222): **destroyed** 2026-11-21 at the user's request; everything from it is in GCS.
-- **`work`** (61611896; RTX 3090, i7-12700KF): **stopped**; disk kept.
+- **No instances.** Every machine has been destroyed (the last seven on 2026-12-02 at the user's
+  request); all data, checkpoints and run outputs are in `gs://dml-final-512920-mlinfra/in-hand-rotation/`
+  (`datasets/`, `pretrained/`, `experiments/`). A new machine pulls what it needs with `data pull NAME
+  [--pretrained]` and `ckpt pull RUN` (GCS downloads to Vast cost about $0.12/GB).
+- **Lesson (three times now):** a stopped Vast instance often cannot be restarted (its GPU is rented by
+  someone else: "Required resources are currently unavailable, state change queued"; cancel the queued
+  start with `vastai stop instance`). Keep a machine running from one step straight into the next, push
+  anything needed to GCS, and use `--stop-instance` only where the next step will run elsewhere anyway.
+- **Renting:** `gpu launch` refuses offers above `--max-price` ($0.60/hr by default) and the offer price
+  includes disk (`storage_cost * disk / 730`), so rank offers by total price at 260 GB.
 - **Personal-account instances** `eval`, `r1b`, `trace` show as `gone?` (the CLI key acts on the Vast
   team). The owner should check the personal account in the console.
-- **Spent (Vast team):** $21.92 of the $50; $28.08 credit left (`vastai show user`, 17:50 UTC
-  2026-11-21). The 32.7 GB GCS download to `w4090` is billed by Google, not Vast (about $4).
 
 ## Open Questions
 
@@ -281,10 +274,8 @@ In blocking order ([[project/Open Questions]]):
 
 ## Next Actions
 
-1. Ask the user which follow-ups to run ([[project/Results Inspection Report]], "Proposed follow-ups").
-   Priority: seeds 1–2 of E1/E5 with held-out-only evals; held-out-only evals of seeds 1–2 of #1/#5/#6;
-   then #5 with camera jitter (Exp 4); then persistent blobs/dropout (B).
-2. Paper: Table 1 from the held-out-only evaluations (`h_*`); Figure 3 from the probes and summary
-   readouts (`probe3_*`, `probe4_*`); the noise reading from N1/N2.
-3. `x4090` is stopped with all data on disk and in GCS. Restart it only for the next queue, and expect
-   that it may not come back (two GPUs lost that way).
+1. Paper: Table 1 from the held-out-only evaluations (`h_*`, 3 seeds for #1/#5/#6 and E1/E5); Figure 3
+   from the probes and summary readouts (`probe3_*`, `probe4_*`); the noise reading from N1/N2 and the
+   persistent-mask runs (`pnoise_*`). All numbers are in [[project/Results Inspection Report]].
+2. Remaining open items are listed under "Still open" in that report; each needs freshly rented machines.
+
