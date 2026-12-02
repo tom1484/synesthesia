@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-01 01:20 UTC
+Updated: 2026-12-02 18:30 UTC
 
 ## Current Objective
 
@@ -15,6 +15,13 @@ GPUs. Two headline questions:
 Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
+
+**Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
+noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
+metrics, tables and reading per experiment, plus questions for discussion. It is a shared Claude Doc
+(https://claude.ai/artifact/8AtGKKof3xh2tG1S4d7j8G), built from [[project/Results Inspection Report]],
+which stays the source of every number. Next step: the user and collaborators choose from its
+section 6 questions.
 
 **Follow-ups 1–7 of the inspection report: done 2026-12-01 01:05 UTC** (user-approved 2026-11-30: "run
 all the follow-ups"). Results are folded into every section of [[project/Results Inspection Report]] (one table of every
