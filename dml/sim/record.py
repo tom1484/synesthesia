@@ -91,7 +91,7 @@ def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_p
 
     With `expert` (dml.sim.driver.PolicyDriver, e.g. expert-v2), the expert drives instead, with its own
     sampled actions as `expert-demos` was recorded, and `action`/`action_sigma` are the expert's; the
-    depth policy still gives `summary`."""
+    depth policy still gives `summary`, and its action mean on the same frame goes to `depth_action`."""
     driver = depth if expert is None else expert
     n = task.num_envs
     episode = torch.zeros(n, dtype=torch.int32, device=task.device)
@@ -114,6 +114,8 @@ def record_paired(task: Any, depth: Any, rig: RgbRig, writer: ShardWriter, cam_p
                    action=lead["mus"].cpu().numpy(), action_sigma=lead["sigmas"].cpu().numpy(),
                    summary=out["summary"].float().cpu().numpy(), env_id=env_id,
                    episode=episode.cpu().numpy(), cam_pos=cam_pos, cam_quat=cam_quat, cam_fov=fov)
+        if expert is not None:
+            row["depth_action"] = out["mus"].cpu().numpy()
         state = task_state(task)
         for key in ("object_id", "object_pos", "object_quat", "fingertip_pos", "tactile", "step"):
             row[key] = state[key]

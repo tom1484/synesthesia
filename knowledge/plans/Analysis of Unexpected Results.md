@@ -1,0 +1,89 @@
+# Analysis of Unexpected Results
+
+Status: **proposed 2026-12-03** (user: "we should provide detailed analysis for each experiment result that
+doesn't match our expectations"). Not yet approved: the GPU items G1–G4 below need the user's OK; the
+offline items cost nothing. Runs beside [[plans/Label-Swap Experiments]] on the same machine.
+
+## Four questions about information
+
+"Does the depth policy's point cloud (or a pretrained encoder) give the policy anything?" has four
+separate answers. The project has measured only the first two, and the first only for object geometry.
+
+| Level | Question | Tool | Status |
+| --- | --- | --- | --- |
+| L1 present | What does a representation contain about the object? | linear probes (`dml.stages.probe`) | done: object position, spin, object − fingertips |
+| L2 unique | What does it add beyond joints, touch and previous targets? | the same probes with the observation as baseline; extend to the **action** | done for geometry (summary 77% predictable from the observation; position 0.750 → 0.827); **not done for actions** |
+| L3 used | Does the trained policy act on that extra part? | interventions: replace the input by its observation-predicted value, by another frame's, or by its mean; measure the action change open-loop and turns closed-loop | only out-of-distribution versions so far (black image; object hidden), which mix "loses information" with "sees an input it never saw" |
+| L4 needed | Can a policy learn the task without it? | train the same student without vision | **missing**: there is no policy trained without vision |
+
+## Each result against expectation
+
+### R1. Pretraining does nothing on depth labels (Exp 2, Exp 3)
+
+Expected: pretrained encoders help, most when frozen.
+- **H1a: the target needs little vision.** The depth policy's action is mostly a function of the hand's own
+  state. Tests: L2 for actions (R² of the depth policy's action from the observation alone, and with the
+  summary or an RGB student's fused vector); L4, a blind student on the same labels (G1). If the blind
+  student is within 0.3 turns of the RGB students, no encoder can matter.
+- **H1b: vision is needed but easy to learn** from 640 k frames of one fixed, coloured scene. Already seen:
+  a random ViT read alone gives object position R² 0.27 against 0.73 pretrained, yet inside a trained
+  policy all fused vectors reach 0.85. Test: data-efficiency (G3). Pretraining should help at 5–20% of the
+  data if H1b holds.
+- Tier 1 and 2 of the label-swap plan test the target directly (same states, both labels).
+
+### R2. The 3D summary (`act-3d`) adds nothing (Exp 2)
+
+Expected: copying the summary transfers 3D understanding.
+- Known (L1, L2): 77% of the summary is predictable from the observation; given the observation it adds
+  little object geometry; `act-3d` fits the remaining 23% only on training shapes (readout 0.95 training,
+  0.72 held-out).
+- **Open: does the depth policy use that 23%?** Test (G2, L3): run the depth policy with its summary
+  replaced by (a) an MLP's prediction of it from the observation, (b) the summary of a random other frame,
+  (c) the training mean; compare open-loop action change and closed-loop turns with the clean policy.
+  - (a) keeps about 7.7 turns: the point cloud gives this policy nothing beyond proprioception, so there was
+    nothing for `act-3d` to transfer.
+  - (a) collapses: the policy depends on the object-specific part, and `act-3d` fails because that part is
+    learned per shape and does not transfer, not because it is empty.
+- Already seen: hiding the object collapses the depth policy (0.76 turns) while the point-cloud control
+  keeps 3.25. (a)–(c) separate missing information from an unfamiliar input.
+
+### R3. Why the upstream paper finds the point cloud helps a lot
+
+- Read upstream's ablation: which baselines (trained without vision, or inputs removed at test time),
+  which tasks and objects, which metric. No notes on it exist in the knowledge tree yet.
+- Our equivalent of a "no vision" baseline is the blind student (G1, L4). If it matches the depth policy
+  here, our task (x-axis rotation of these 16 shapes, with touch) is largely solvable from touch and
+  proprioception, and upstream's gains come from settings we did not run.
+- Optional (G4): upstream's own recipe without the point cloud, for an exact comparison at the depth
+  policy's budget.
+
+### R4. RGB beats the depth policy on held-out shapes; point clouds copy the expert worst (Exp 1, E10)
+
+Expected: a wider RGB gap on held-out shapes.
+- The point-cloud control with our recipe equals the depth policy (5.87 against 5.95) and stays below RGB
+  (6.5), so the gap is the modality, not upstream's training.
+- Tests (offline): held-out BC of each modality on the same frames (v2 held-out stores both inputs);
+  distance of held-out from training shapes in each feature space (nearest-neighbour distance ratio of
+  PointNet summaries against ViT fused vectors); per-shape turns and endings; the blind student's held-out
+  score (G1).
+
+### R5. Held-out BC rises while training BC falls on expert labels (C)
+
+- Tier 1 logs held-out BC every epoch for both labels on the same frames. If depth labels track
+  validation while expert labels rise, the gap is the target (privileged information the image does not
+  give on new shapes). No extra cost.
+
+### R6. `act-3d` costs robustness (B)
+
+- Lower priority. Known: its fused vector moves 1.3–2.7× more under corruption. Possible follow-up:
+  attribute that movement to the image tokens or the observation.
+
+## Costs (2× 4090 at $1.07/hr; added to the label-swap run)
+
+| Item | What | GPU | Cost |
+| --- | --- | --- | --- |
+| Offline | action decomposition (L2), conditional probes, feature distances, per-shape tables, held-out BC curves, upstream paper | spare CPU and GPU time | $0 |
+| G1 | blind student (`policy.input=none`): 2 labels × 3 seeds, 12 evals | about 3 h | about $3 |
+| G2 | depth-policy interventions: an observation-to-summary MLP, a small depth-driven recording to fit it, 3 interventions × 2 evaluations | about 2 h | about $2 |
+| G3 (optional) | data efficiency: none / `enc-dino-da` × 5%, 20% × 2 labels × 2 seeds, 32 evals | about 5 h | about $5 |
+| G4 (optional) | upstream's recipe without the point cloud, 5,000 iterations | about 11 h | about $6–12 |

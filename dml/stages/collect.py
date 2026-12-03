@@ -111,8 +111,8 @@ def collect(run: Run) -> None:
             run.log(f"policy camera jitter N(0, {jitter} m) in x and y per env: offset {off.mean() * 100:.2f} cm "
                     f"mean, {off.max() * 100:.2f} cm max")
         rig.set_transforms(cam_pos, cam_quat)
-        writer = ShardWriter(out, "paired", shard_size=c.shard_size,
-                             omit=() if c.store_pointcloud else ("pointcloud",))
+        omit = ([] if c.store_pointcloud else ["pointcloud"]) + ([] if expert is not None else ["depth_action"])
+        writer = ShardWriter(out, "paired", shard_size=c.shard_size, omit=tuple(omit))
         stats = record_paired(task, depth, rig, writer, cam_pos, cam_quat, frames=c.frames, every=c.every,
                               warmup=c.warmup, store_pointcloud=c.store_pointcloud, log=run.log,
                               expert=expert)

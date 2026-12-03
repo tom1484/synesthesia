@@ -77,13 +77,15 @@ def train_policy(run: Run) -> None:
     pc_input = p.get("input", "rgb") == "pointcloud"
     if pc_input and (p.encoder != "none" or p.freeze):
         raise ValueError("policy.input=pointcloud trains the depth policy's PointNet: use policy.encoder=none, freeze=false")
-    data = {s: PairedDataset(recording, s, "pointcloud" if pc_input else "rgb") for s in ("train", "val")}
+    label = p.get("label_field", "action")
+    field = "pointcloud" if pc_input else "rgb"
+    data = {s: PairedDataset(recording, s, field, label) for s in ("train", "val")}
     if p.get("heldout_dataset"):  # the held-out shapes' recording (its test split), validated every epoch too
-        data["heldout"] = PairedDataset(dataset_dir(p.heldout_dataset), "test", "pointcloud" if pc_input else "rgb")
+        data["heldout"] = PairedDataset(dataset_dir(p.heldout_dataset), "test", field, label)
     obs_dim = data["train"].data.fields["student_obs"]["shape"][0]
-    num_actions = data["train"].data.fields["action"]["shape"][0]
+    num_actions = data["train"].data.fields[label]["shape"][0]
     model = build_policy(p, obs_dim, num_actions)
-    inputs = {"paired": {"dataset": p.dataset, "manifest_digest": manifest_digest(recording)},
+    inputs = {"paired": {"dataset": p.dataset, "manifest_digest": manifest_digest(recording), "label_field": label},
               **({} if pc_input else init_encoder(model, p, run))}
     if p.freeze:
         model.freeze_encoder()
@@ -98,7 +100,7 @@ def train_policy(run: Run) -> None:
     n_train = sum(q.numel() for q in model.parameters() if q.requires_grad)
     run.log(f"{'point-cloud control' if pc_input else 'RGB policy'}: {n_train / 1e6:.2f} M trainable parameters; target {p.target}"
             f"{f' (summary weight {p.summary_weight})' if use_summary else ''}; encoder {p.encoder}"
-            f"{' frozen' if p.freeze else ''}; train {len(data['train'])}, val {len(data['val'])}"
+            f"{' frozen' if p.freeze else ''}; labels {label}; train {len(data['train'])}, val {len(data['val'])}"
             + (f", held-out {len(data['heldout'])}" if "heldout" in data else ""))
 
     workers = int(p.num_workers)

@@ -113,6 +113,28 @@ def test_pointcloud_control_matches_upstream_padding_and_shapes():
     assert out["mu"].shape == (3, 5) and out["fused"].shape == (3, 256)
 
 
+def test_paired_dataset_label_field(workspace):
+    from dml.data.datasets import PairedDataset
+    root = make_paired(workspace / "datasets" / "pe", depth_action=True)
+    own, depth = PairedDataset(root, "train"), PairedDataset(root, "train", label_field="depth_action")
+    assert torch.equal(depth[0]["action"], -own[0]["action"])
+    assert torch.equal(depth[0]["rgb"], own[0]["rgb"]) and torch.equal(depth[0]["summary"], own[0]["summary"])
+    with pytest.raises(ValueError):  # a depth-driven recording has no second set of labels
+        PairedDataset(make_paired(workspace / "datasets" / "pd0"), "train", label_field="depth_action")
+
+
+def test_train_policy_on_depth_labels_of_an_expert_recording(workspace, tmp_path):
+    from dml.stages import _main, train_policy as stage
+    make_paired(workspace / "datasets" / "pe", depth_action=True)
+    argv = ["device=cpu", "policy.dataset=pe", "policy.heldout_dataset=pe", "policy.label_field=depth_action",
+            "policy.image_size=32", "policy.token_dim=4", "policy.fusion_hidden=32",
+            "policy.action_units=[32,16,16]", "policy.batch_size=4", "policy.num_workers=0",
+            "policy.amp=none", "policy.log_every=1", "policy.epochs=1"]
+    _main.main("train_policy", stage.train_policy, argv=argv)
+    inputs = json.loads((tmp_path / "out" / "artifacts" / "inputs.json").read_text())
+    assert inputs["paired"]["label_field"] == "depth_action"
+
+
 def test_train_policy_pointcloud_control(workspace, tmp_path):
     from dml.stages import _main, train_policy as stage
     make_paired(workspace / "datasets" / "pdc", pointcloud=True)

@@ -53,24 +53,29 @@ class PairedDataset(Dataset):
 
     Items: rgb uint8 (H, W, 3) (or, with input_field="pointcloud", the stored float16 (808, 6) cloud
     under the same key "rgb"), student_obs float32, action float32, summary float32 (256,).
+    `label_field` picks the stored field served as "action": `action` (the recording's own labels) or
+    `depth_action` (an expert-driven recording's depth-policy labels on the same frames).
     The summary stays unnormalized here; the trainer normalizes it with train-split statistics.
     """
 
     FIELDS = ("rgb", "student_obs", "action", "summary")
 
-    def __init__(self, recording: Path, split: str, input_field: str = "rgb"):
+    def __init__(self, recording: Path, split: str, input_field: str = "rgb", label_field: str = "action"):
         self.data = ShardReader(recording)
         self.indices = load_splits(recording)[split]
         if input_field not in self.data.fields:
             raise ValueError(f"{recording} has no {input_field!r} field (record with collect.store_pointcloud=true)")
-        self.input_field = input_field
+        if label_field not in self.data.fields:
+            raise ValueError(f"{recording} has no {label_field!r} field (depth_action needs collect.labels=expert)")
+        self.input_field, self.label_field = input_field, label_field
 
     def __len__(self) -> int:
         return len(self.indices)
 
     def __getitem__(self, k: int) -> Dict[str, torch.Tensor]:
         i = int(self.indices[k])
-        item = {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in self.FIELDS[1:]}
+        item = {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in ("student_obs", "summary")}
+        item["action"] = torch.from_numpy(np.array(self.data.get(self.label_field, i)))
         item["rgb"] = torch.from_numpy(np.array(self.data.get(self.input_field, i)))
         return item
 

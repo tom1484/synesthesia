@@ -78,6 +78,7 @@ policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper 
   encoder: none      # none (enc-none) | random-frozen (enc-random-frozen) | a pretrained encoder's name
   freeze: false      # Experiment 3: keep the encoder fixed (compression, fusion, actor still train)
   target: act        # act | act-3d
+  label_field: action  # action | depth_action (a collect.labels=expert recording: the depth policy's labels on the expert's states)
   summary_weight: 1.0  # act-3d: weight of the 3D-summary loss against the BC loss (set by a sweep)
   arch: vit_tiny
   image_size: 224

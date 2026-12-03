@@ -41,8 +41,11 @@ PAIRED: Dict[str, Field] = {
     "rgb": Field("uint8", (-1, -1, 3), "policy camera image, RGB"),
     "student_obs": Field("float32", (-1,), "upstream's student observation (340: 4 stacked frames of joint "
                                            "positions, 16 touch sensors, rotation axis, previous targets)"),
-    "action": Field("float32", (-1,), "depth policy's action mean (the imitation target)"),
-    "action_sigma": Field("float32", (-1,), "depth policy's action standard deviation"),
+    "action": Field("float32", (-1,), "the imitation target: the depth policy's action mean, or with "
+                                      "collect.labels=expert the expert's"),
+    "action_sigma": Field("float32", (-1,), "standard deviation of the policy that gave `action`"),
+    "depth_action": Field("float32", (-1,), "with collect.labels=expert: the depth policy's action mean on the "
+                                            "same frame (depth labels on the expert's states); omitted otherwise"),
     "summary": Field("float32", (256,), "depth policy's 3D summary (PointNet max-pooled feature), as computed "
                                          "on the recorded step's point cloud (touch points are random)"),
     "pointcloud": Field("float16", (-1, 6), "the depth policy's input cloud (808 x 6), when stored"),

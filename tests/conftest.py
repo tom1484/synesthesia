@@ -69,16 +69,22 @@ def make_cache(recording: Path, root: Path, grid=(16, 16), channels: int = 8) ->
 
 
 def make_paired(root: Path, n_env: int = 4, frames: int = 8, size: int = 32, obs_dim: int = 12,
-                num_actions: int = 5, heldout=("obj_d",), pointcloud: bool = False) -> Path:
-    """A `paired` dataset (point clouds only if asked) with env e holding object e % 4, and splits."""
+                num_actions: int = 5, heldout=("obj_d",), pointcloud: bool = False,
+                depth_action: bool = False) -> Path:
+    """A `paired` dataset (point clouds and depth-policy labels only if asked) with env e holding object
+    e % 4, and splits. With depth_action, depth_action = -action, so a test can tell the labels apart."""
     rng = np.random.default_rng(0)
-    writer = ShardWriter(root, "paired", shard_size=9, omit=() if pointcloud else ("pointcloud",))
+    omit = ([] if pointcloud else ["pointcloud"]) + ([] if depth_action else ["depth_action"])
+    writer = ShardWriter(root, "paired", shard_size=9, omit=tuple(omit))
     for frame in range(frames):
         extra = {"pointcloud": rng.normal(size=(n_env, 808, 6)).astype(np.float16)} if pointcloud else {}
+        action = rng.uniform(-1, 1, size=(n_env, num_actions)).astype(np.float32)
+        if depth_action:
+            extra["depth_action"] = -action
         writer.add(**extra,
             rgb=rng.integers(0, 256, size=(n_env, size, size, 3), dtype=np.uint8),
             student_obs=rng.normal(size=(n_env, obs_dim)).astype(np.float32),
-            action=rng.uniform(-1, 1, size=(n_env, num_actions)).astype(np.float32),
+            action=action,
             action_sigma=np.full((n_env, num_actions), 0.1, np.float32),
             summary=rng.normal(size=(n_env, 256)).astype(np.float32),
             env_id=np.arange(n_env, dtype=np.int32),
