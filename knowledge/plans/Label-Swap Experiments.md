@@ -69,4 +69,10 @@ evaluation stream (GPU memory rule: at most 1 simulator + 2 trainings per GPU).
 
 ## Progress
 
-- 2026-12-03: approved; instance `lx` launching (offer 62792280).
+- 2026-12-03: approved; `lx` launched (Vast 63936908, offer 62792280).
+- 19:05 UTC: tests 135 passed, 5 skipped. Smoke: a 128-sample expert-driven recording stores `depth_action`
+  (median per-dimension correlation 0.97 with the expert's action; mean |difference| 0.12 against a mean
+  |action| of 0.69); a one-epoch training on GPU 1 reads it. Queues started: `rec` and `rech` (recording at
+  372 env-steps/s, against 240 for v1 on a shared machine), `t0a`, `t0b`, `t1a`, `t1b` (job files
+  `/workspace/runtime/lx/*.jobs`, made by a script that assigns trainings to the stream free first),
+  `ev` (each evaluation waits for its training with `dml/wrappers/after.sh`).

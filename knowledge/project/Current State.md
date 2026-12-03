@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-02 18:30 UTC
+Updated: 2026-12-03 19:10 UTC
 
 ## Current Objective
 
@@ -15,6 +15,16 @@ GPUs. Two headline questions:
 Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
+
+**Label-swap experiments (running since 2026-12-03 19:05 UTC on `lx`)**: [[plans/Label-Swap Experiments]], approved
+by the user ("Go with all Tiers with 2 4090 machine at full speed"). One expert-driven recording
+(`paired-expert-v2`) stores both the expert's and the depth policy's actions on the same frames
+(`depth_action`, code `a300b76`), so the pretraining gain can be compared across targets on identical states.
+42 trainings (Tier 1: 3 fine-tuned encoders × 2 labels; Tier 2: 3 frozen encoders × 2 labels; Tier 3: `act-3d`
+on expert labels; 3 seeds each) and 84 evaluations, queued as `rec`, `rech`, `t0a`, `t0b`, `t1a`, `t1b`, `ev`.
+`/workspace/final_stop.sh` (tmux `final-stop`) stops `lx` when every queue in `/workspace/stop_wait.txt` ends.
+[[plans/Analysis of Unexpected Results]] is **proposed**, awaiting the user (G1 blind student, G2
+depth-policy summary interventions).
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
@@ -257,7 +267,9 @@ Then: encoder probes; evaluations (step 10).
 
 ## Instances and budget
 
-- **No instances.** Every machine has been destroyed (the last seven on 2026-12-02 at the user's
+- **`lx`** (Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
+  for the label-swap experiments. Isaac Gym jobs run on GPU 0 only; trainings are pinned with
+  `CUDA_VISIBLE_DEVICES`. Every earlier machine has been destroyed (the last seven on 2026-12-02 at the user's
   request); all data, checkpoints and run outputs are in `gs://dml-final-512920-mlinfra/in-hand-rotation/`
   (`datasets/`, `pretrained/`, `experiments/`). A new machine pulls what it needs with `data pull NAME
   [--pretrained]` and `ckpt pull RUN` (GCS downloads to Vast cost about $0.12/GB).
