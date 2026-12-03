@@ -76,3 +76,9 @@ evaluation stream (GPU memory rule: at most 1 simulator + 2 trainings per GPU).
   372 env-steps/s, against 240 for v1 on a shared machine), `t0a`, `t0b`, `t1a`, `t1b` (job files
   `/workspace/runtime/lx/*.jobs`, made by a script that assigns trainings to the stream free first),
   `ev` (each evaluation waits for its training with `dml/wrappers/after.sh`).
+- 21:07 UTC (16:07 EST): recording done in 2 h (`paired-expert-v2`: 640,000 frames, 12 training shapes;
+  `paired-expert-heldout-v2`: 20,480 frames, 4 held-out shapes; held-out pushed, v2 pushing). `depth_action`
+  is finite and non-zero on every sampled frame. Agreement with the expert's action: median per-dimension
+  correlation 0.973 and mean |difference| 0.126 on training shapes; 0.912 and 0.204 on held-out shapes (the
+  two labels part most on new shapes; see [[plans/Analysis of Unexpected Results]] R5). The first four
+  trainings (Tier 1, seed 0) run on both GPUs and log the right label field.
