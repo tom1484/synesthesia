@@ -275,7 +275,11 @@ Then: encoder probes; evaluations (step 10).
 ## Instances and budget
 
 - **`g4`** (Vast, offer 62371034; 1× RTX 4090, EPYC 7742, 120 GB disk; $0.473/hr), launched 2026-12-04 00:15 UTC
-  for G4; holds `expert-demos-v1` (30 GB pulled from GCS, about $3.70 of egress).
+  for G4; holds `expert-demos-v1` (30 GB pulled from GCS, about $3.70 of egress). The user approved destroying it
+  (2026-12-03 21:30 EST) once it has stopped and its G4 runs (`train_depth-policy-nopc_s0`,
+  `eval_depth_nopc_it{1000,3000,5000}`, `h_depth_nopc_it5000`) are confirmed in GCS.
+- **Credit:** $50.45 at 2026-12-03 21:21 EST after the user added $20; about $28 more is needed to finish
+  everything on `lx` and `g4`.
 - **`lx`** (Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
   for the label-swap experiments. Isaac Gym jobs run on GPU 0 only; trainings are pinned with
   `CUDA_VISIBLE_DEVICES`. Every earlier machine has been destroyed (the last seven on 2026-12-02 at the user's
