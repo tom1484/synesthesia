@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-03 19:10 UTC
+Updated: 2026-12-04 00:25 UTC
 
 ## Current Objective
 
@@ -18,13 +18,20 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 **Label-swap experiments (running since 2026-12-03 19:05 UTC on `lx`)**: [[plans/Label-Swap Experiments]], approved
 by the user ("Go with all Tiers with 2 4090 machine at full speed"). One expert-driven recording
-(`paired-expert-v2`) stores both the expert's and the depth policy's actions on the same frames
+(`paired-expert-v2`, in GCS) stores both the expert's and the depth policy's actions on the same frames
 (`depth_action`, code `a300b76`), so the pretraining gain can be compared across targets on identical states.
 42 trainings (Tier 1: 3 fine-tuned encoders × 2 labels; Tier 2: 3 frozen encoders × 2 labels; Tier 3: `act-3d`
-on expert labels; 3 seeds each) and 84 evaluations, queued as `rec`, `rech`, `t0a`, `t0b`, `t1a`, `t1b`, `ev`.
-`/workspace/final_stop.sh` (tmux `final-stop`) stops `lx` when every queue in `/workspace/stop_wait.txt` ends.
-[[plans/Analysis of Unexpected Results]] is **proposed**, awaiting the user (G1 blind student, G2
-depth-policy summary interventions).
+on expert labels; 3 seeds each) and 84 evaluations. Evaluations turned out 2.6× slower than planned, so the
+queues were rebalanced 2026-12-04 00:01–00:11 UTC: GPU 1 trains (`s1a`–`s1d`, then G3 in `s1e`–`s1h`), GPU 0
+evaluates (`e0c`, `e0d`, label-swap and analysis evals merged) and runs `g1`; `adopt`/`adopt2` finish and upload
+the runs whose old queue runners were stopped. Job files `/workspace/runtime/lx2/`. `/workspace/final_stop.sh`
+(tmux `final-stop`) stops `lx` when every queue in `/workspace/stop_wait.txt` ends (about 26 h after 00:15 UTC).
+
+**Analysis of unexpected results (approved 2026-12-03: "go all G1 to G4")**: [[plans/Analysis of Unexpected Results]],
+code `77be19b`. G1 blind student and G2 depth-policy summary interventions (predictor R² 0.81 val, 0.84 held-out)
+in queue `g1` and the eval streams on `lx`; G3 data efficiency on `lx` GPU 1 after the label swap; G4 upstream's
+`no-pc` student on `g4` (queues `g4train`, `g4eval`; `g4eval` stops the instance at the end).
+Local watcher: `scratchpad/lx/watch2.sh` (both machines).
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
@@ -267,6 +274,8 @@ Then: encoder probes; evaluations (step 10).
 
 ## Instances and budget
 
+- **`g4`** (Vast, offer 62371034; 1× RTX 4090, EPYC 7742, 120 GB disk; $0.473/hr), launched 2026-12-04 00:15 UTC
+  for G4; holds `expert-demos-v1` (30 GB pulled from GCS, about $3.70 of egress).
 - **`lx`** (Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
   for the label-swap experiments. Isaac Gym jobs run on GPU 0 only; trainings are pinned with
   `CUDA_VISIBLE_DEVICES`. Every earlier machine has been destroyed (the last seven on 2026-12-02 at the user's
