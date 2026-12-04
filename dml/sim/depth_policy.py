@@ -12,7 +12,7 @@ student's weights and its input normalization.
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Any, Dict, Optional, Sequence
+from typing import Any, Callable, Dict, Optional, Sequence
 
 import isaacgym  # noqa: F401  (before torch)
 import torch
@@ -42,19 +42,23 @@ def fill_padding(pointcloud: torch.Tensor) -> torch.Tensor:
 
 class DepthPolicy:
     def __init__(self, cfg: DictConfig, task: Any, checkpoint: Path, stochastic: bool = True,
-                 action_sigma: Optional[Sequence[float]] = None):
+                 action_sigma: Optional[Sequence[float]] = None,
+                 summary_fn: Optional[Callable[[torch.Tensor, torch.Tensor], torch.Tensor]] = None):
         params = omegaconf_to_dict(cfg.train.params)
         network = model_builder.ModelBuilder().load(params)
         obs_dim = task.num_student_obs
+        state = torch_ext.load_checkpoint(str(checkpoint))
+        # upstream's no-pc ablation (distill.ablation_mode=no-pc; analysis G4): the same MLP on the student
+        # observation alone, without the PointNet
+        self.no_pc = not any(".pc_encoder." in k for k in state["model"])
         self.model = network.build({
             "actions_num": task.num_actions,
-            "input_shape": {"obs": (obs_dim,), "pointcloud": (808, 6)},
+            "input_shape": (obs_dim,) if self.no_pc else {"obs": (obs_dim,), "pointcloud": (808, 6)},
             "num_seqs": task.num_envs,
             "value_size": 1,
             "normalize_value": params["config"]["normalize_value"],
             "normalize_input": params["config"]["normalize_input"],
         }).to(task.rl_device)
-        state = torch_ext.load_checkpoint(str(checkpoint))
         self.model.load_state_dict(state["model"])
         self.model.eval()
         self.stochastic = stochastic
@@ -66,14 +70,30 @@ class DepthPolicy:
         if self.action_sigma is not None:
             assert self.action_sigma.shape == (task.num_actions,), self.action_sigma.shape
         self._summary: Dict[str, torch.Tensor] = {}
-        self.model.a2c_network.pc_encoder.register_forward_hook(
-            lambda module, inputs, output: self._summary.__setitem__("pc", output[0]))
+        # summary_fn(student_obs, summary) -> the summary the actor gets instead (analysis G2: the
+        # intervention); "summary" in forward()'s output stays the PointNet's own.
+        self.summary_fn, self._obs = summary_fn, None
+        if self.no_pc and summary_fn is not None:
+            raise ValueError("a no-pc policy has no summary to replace")
+        if not self.no_pc:
+            self.model.a2c_network.pc_encoder.register_forward_hook(self._hook)
+
+    def _hook(self, module, inputs, output):
+        self._summary["pc"] = output[0]
+        if self.summary_fn is None:
+            return None
+        replaced = self.summary_fn(self._obs, output[0]).to(output[0].dtype)
+        return (replaced,) + tuple(output[1:])
 
     @torch.no_grad()
     def forward(self, obs: Dict[str, torch.Tensor]) -> Dict[str, torch.Tensor]:
         """obs: the task's observation dict (student_obs, pointcloud). Returns actions (sampled or
         mean, clamped to [-1, 1]), mus, sigmas and the 256-number 3D summary."""
-        x = {"obs": obs["student_obs"], "pointcloud": fill_padding(obs["pointcloud"])}
+        if self.no_pc:
+            x = obs["student_obs"]
+        else:
+            x = {"obs": obs["student_obs"], "pointcloud": fill_padding(obs["pointcloud"])}
+        self._obs = obs["student_obs"]
         res = self.model({"is_train": False, "prev_actions": None, "obs": x, "rnn_states": None})
         sigmas = res["sigmas"] if self.action_sigma is None else self.action_sigma.expand_as(res["mus"])
         if not self.stochastic:
@@ -83,7 +103,7 @@ class DepthPolicy:
         else:
             actions = res["mus"] + sigmas * torch.randn_like(res["mus"])
         return {"actions": torch.clamp(actions, -1.0, 1.0), "mus": res["mus"], "sigmas": sigmas,
-                "summary": self._summary.pop("pc")}
+                "summary": self._summary.pop("pc", None)}
 
     def act(self, obs: Dict[str, torch.Tensor]) -> torch.Tensor:
         return self.forward(obs)["actions"]

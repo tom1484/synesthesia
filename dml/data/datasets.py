@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 from pathlib import Path
-from typing import Dict, Tuple
+from typing import Dict, Optional, Tuple
 
 import numpy as np
 import torch
@@ -48,6 +48,19 @@ class DistillDataset(Dataset):
         return item
 
 
+def episode_subset(data: ShardReader, indices: np.ndarray, fraction: float, seed: int) -> np.ndarray:
+    """The indices of a random `fraction` of the (env_id, episode) trajectories among `indices` (sorted)."""
+    if not 0.0 < fraction <= 1.0:
+        raise ValueError(f"fraction must be in (0, 1], got {fraction}")
+    env = data.read("env_id").astype(np.int64)[indices]
+    ep = data.read("episode").astype(np.int64)[indices]
+    keys = env * (int(ep.max()) + 1) + ep
+    unique = np.unique(keys)
+    n = max(1, int(round(fraction * len(unique))))
+    chosen = np.random.default_rng(seed).choice(unique, n, replace=False)
+    return np.sort(indices[np.isin(keys, chosen)])
+
+
 class PairedDataset(Dataset):
     """One split of a paired-data recording (schema PAIRED): what an RGB policy trains on.
 
@@ -56,14 +69,20 @@ class PairedDataset(Dataset):
     `label_field` picks the stored field served as "action": `action` (the recording's own labels) or
     `depth_action` (an expert-driven recording's depth-policy labels on the same frames).
     The summary stays unnormalized here; the trainer normalizes it with train-split statistics.
+    `input_field=None` serves no image (an empty "rgb": the blind student, policy.input=none).
+    `fraction` < 1 keeps that fraction of the split's episodes (whole (env_id, episode) trajectories,
+    chosen with `fraction_seed`), for the data-efficiency runs (policy.train_fraction).
     """
 
     FIELDS = ("rgb", "student_obs", "action", "summary")
 
-    def __init__(self, recording: Path, split: str, input_field: str = "rgb", label_field: str = "action"):
+    def __init__(self, recording: Path, split: str, input_field: Optional[str] = "rgb", label_field: str = "action",
+                 fraction: float = 1.0, fraction_seed: int = 0):
         self.data = ShardReader(recording)
         self.indices = load_splits(recording)[split]
-        if input_field not in self.data.fields:
+        if fraction < 1.0:
+            self.indices = episode_subset(self.data, self.indices, fraction, fraction_seed)
+        if input_field is not None and input_field not in self.data.fields:
             raise ValueError(f"{recording} has no {input_field!r} field (record with collect.store_pointcloud=true)")
         if label_field not in self.data.fields:
             raise ValueError(f"{recording} has no {label_field!r} field (depth_action needs collect.labels=expert)")
@@ -76,7 +95,8 @@ class PairedDataset(Dataset):
         i = int(self.indices[k])
         item = {f: torch.from_numpy(np.array(self.data.get(f, i))) for f in ("student_obs", "summary")}
         item["action"] = torch.from_numpy(np.array(self.data.get(self.label_field, i)))
-        item["rgb"] = torch.from_numpy(np.array(self.data.get(self.input_field, i)))
+        item["rgb"] = (torch.zeros(0, dtype=torch.uint8) if self.input_field is None
+                       else torch.from_numpy(np.array(self.data.get(self.input_field, i))))
         return item
 
     def field_stats(self, field: str, max_samples: int = 200_000, seed: int = 0) -> Tuple[np.ndarray, np.ndarray]:

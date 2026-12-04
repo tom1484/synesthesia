@@ -1,0 +1,9 @@
+# The blind student (analysis plan G1): a dml.stages.train_policy checkpoint trained with policy.input=none.
+# Set `run` on the command line (driver=blind driver.run=<RUN_ID>); use task=axis_x_pc, as the RGB students
+# are evaluated (same student observation and episodes; no policy camera).
+kind: blind
+name: blind-student
+run: null
+checkpoint: best.pth
+stochastic: false
+upstream: []

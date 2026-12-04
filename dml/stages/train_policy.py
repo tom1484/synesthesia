@@ -36,6 +36,9 @@ from dml.tracking import Tracker
 
 
 def build_policy(p, obs_dim: int, num_actions: int):
+    if p.get("input", "rgb") == "none":  # the blind student (analysis plan, G1)
+        from dml.policies.blind import BlindPolicy
+        return BlindPolicy(obs_dim, num_actions, fusion_hidden=p.fusion_hidden, action_units=tuple(p.action_units))
     if p.get("input", "rgb") == "pointcloud":  # the matched-budget depth control (decision 0017)
         from dml.policies.pointcloud import PointCloudPolicy
         return PointCloudPolicy(obs_dim, num_actions, action_units=tuple(p.action_units),
@@ -74,19 +77,27 @@ def train_policy(run: Run) -> None:
     use_summary = p.target == "act-3d"
 
     recording = dataset_dir(p.dataset)
-    pc_input = p.get("input", "rgb") == "pointcloud"
-    if pc_input and (p.encoder != "none" or p.freeze):
-        raise ValueError("policy.input=pointcloud trains the depth policy's PointNet: use policy.encoder=none, freeze=false")
+    kind = p.get("input", "rgb")
+    if kind not in ("rgb", "pointcloud", "none"):
+        raise ValueError(f"policy.input must be rgb, pointcloud or none, got {kind!r}")
+    pc_input = kind == "pointcloud"
+    if kind != "rgb" and (p.encoder != "none" or p.freeze):
+        raise ValueError(f"policy.input={kind} has no pretrained encoder: use policy.encoder=none, freeze=false")
+    if kind == "none" and p.target != "act":
+        raise ValueError("policy.input=none (the blind student) has no image feature to match: use policy.target=act")
     label = p.get("label_field", "action")
-    field = "pointcloud" if pc_input else "rgb"
-    data = {s: PairedDataset(recording, s, field, label) for s in ("train", "val")}
+    field = {"pointcloud": "pointcloud", "rgb": "rgb", "none": None}[kind]
+    fraction = float(p.get("train_fraction", 1.0) or 1.0)
+    data = {"train": PairedDataset(recording, "train", field, label, fraction=fraction),
+            "val": PairedDataset(recording, "val", field, label)}
     if p.get("heldout_dataset"):  # the held-out shapes' recording (its test split), validated every epoch too
         data["heldout"] = PairedDataset(dataset_dir(p.heldout_dataset), "test", field, label)
     obs_dim = data["train"].data.fields["student_obs"]["shape"][0]
     num_actions = data["train"].data.fields[label]["shape"][0]
     model = build_policy(p, obs_dim, num_actions)
-    inputs = {"paired": {"dataset": p.dataset, "manifest_digest": manifest_digest(recording), "label_field": label},
-              **({} if pc_input else init_encoder(model, p, run))}
+    inputs = {"paired": {"dataset": p.dataset, "manifest_digest": manifest_digest(recording), "label_field": label,
+                         **({"train_fraction": fraction} if fraction < 1.0 else {})},
+              **(init_encoder(model, p, run) if kind == "rgb" else {})}
     if p.freeze:
         model.freeze_encoder()
 
@@ -98,9 +109,11 @@ def train_policy(run: Run) -> None:
     model.to(device)
     run.write_inputs(inputs)
     n_train = sum(q.numel() for q in model.parameters() if q.requires_grad)
-    run.log(f"{'point-cloud control' if pc_input else 'RGB policy'}: {n_train / 1e6:.2f} M trainable parameters; target {p.target}"
+    run.log(f"{({'pointcloud': 'point-cloud control', 'none': 'blind student'}).get(kind, 'RGB policy')}: "
+            f"{n_train / 1e6:.2f} M trainable parameters; target {p.target}"
             f"{f' (summary weight {p.summary_weight})' if use_summary else ''}; encoder {p.encoder}"
-            f"{' frozen' if p.freeze else ''}; labels {label}; train {len(data['train'])}, val {len(data['val'])}"
+            f"{' frozen' if p.freeze else ''}; labels {label}; train {len(data['train'])}"
+            f"{f' ({fraction:.0%} of episodes)' if fraction < 1.0 else ''}, val {len(data['val'])}"
             + (f", held-out {len(data['heldout'])}" if "heldout" in data else ""))
 
     workers = int(p.num_workers)
@@ -171,6 +184,9 @@ def train_policy(run: Run) -> None:
                 logged["train/lr"] = scheduler.get_last_lr()[0]
                 tracker.scalars(logged, step)
         epoch += 1
+        every = int(p.get("val_every", 1) or 1)
+        if epoch % every and epoch < p.epochs:
+            continue  # policy.val_every: validate (and checkpoint) every few epochs, and after the last
         val = validate(val_loader)
         tracker.scalars({f"val/{k}": v for k, v in val.items()}, step)
         msg = f"epoch {epoch}/{p.epochs}: val bc {val['bc']:.4f}, summary cos {val['summary_cos']:.4f}"

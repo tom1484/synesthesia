@@ -34,10 +34,28 @@ from dml.sim.evaluate import Trace, observed_quat_start, run_episodes
 from dml.stages._main import Run, main
 
 
+def summary_intervention(e, device, run: Run):
+    """evaluate.summary for the depth policy (analysis G2): None (clean) or summary_fn(obs, summary)."""
+    from dml.policies.summary_predictor import SummaryPredictor, summary_fn
+    mode, predictor = str(e.get("summary", "clean")), None
+    if mode in ("predicted", "mean") and e.get("summary_predictor"):
+        from dml.paths import run_checkpoints_dir
+        path = run_checkpoints_dir(e.summary_predictor) / "summary_predictor.pth"
+        state = torch.load(str(path), map_location="cpu")
+        predictor = SummaryPredictor.from_state(state).to(device).eval()
+        run.log(f"summary predictor {path}: R2 {state.get('r2')}")
+    fn = summary_fn(mode, predictor)
+    if fn is not None:
+        run.log(f"summary intervention: {mode}")
+    return fn
+
+
 def evaluate(run: Run) -> None:
     cfg, e = run.cfg, run.cfg.evaluate
     kind = cfg.driver.get("kind", "rl_games")
     extra = []
+    if kind == "blind":  # the student observation only
+        extra = ["task.env.is_distillation=True"]
     if kind == "rgb":  # the student observation, and a graphics device for the policy camera
         extra = ["task.env.is_distillation=True", "++task.enableCameraSensors=True"]
         if "task.env.legacy_obs=False" in cfg.task.upstream:  # task=axis_x_pc, as paired-data was recorded:
@@ -55,7 +73,8 @@ def evaluate(run: Run) -> None:
         driver = PolicyDriver(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
     elif kind == "depth":  # needs the point-cloud inputs: task=axis_x_pc
         from dml.sim.depth_policy import DepthPolicy
-        driver = DepthPolicy(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic)
+        driver = DepthPolicy(upstream, task, policy_checkpoint(cfg.driver), stochastic=e.stochastic,
+                             summary_fn=summary_intervention(e, task.rl_device, run))
         cam = cfg.cameras
         if cam.get("shift_m") or cam.get("turn_deg"):
             # Experiment 4: move the depth camera itself (upstream's camera, handle 0 in every env); the
@@ -94,6 +113,9 @@ def evaluate(run: Run) -> None:
         driver = RGBDriver(task, rig, policy_checkpoint(cfg.driver))
         run.log(f"policy camera {cam.width}x{cam.height}, fov {cam.fov}, shift {cam.shift_m} m, "
                 f"turn {cam.turn_deg} deg")
+    elif kind == "blind":  # the blind student (policy.input=none)
+        from dml.sim.driver import BlindDriver
+        driver = BlindDriver(task, policy_checkpoint(cfg.driver))
     elif kind == "pc":  # the matched-budget depth control; needs task=axis_x_pc
         from dml.sim.driver import PointCloudDriver
         driver = PointCloudDriver(task, policy_checkpoint(cfg.driver))
@@ -143,6 +165,8 @@ def evaluate(run: Run) -> None:
     cam_variant = []
     if kind in ("rgb", "depth") and (cfg.cameras.get("shift_m") or cfg.cameras.get("turn_deg")):
         cam_variant = [f"shift={cfg.cameras.shift_m}m", f"turn={cfg.cameras.turn_deg}deg"]
+    if str(e.get("summary", "clean")) != "clean":
+        cam_variant = cam_variant + [f"summary={e.summary}"]
     variant = "+".join(["stochastic" if e.stochastic else "deterministic"] + list(e.overrides) + cam_variant
                        + ([f"obs_rot_x={e.obs_rot_x}"] if e.obs_rot_x else [])
                        + (["obs_quat_wrap"] if e.obs_quat_wrap else [])

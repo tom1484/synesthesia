@@ -1,6 +1,8 @@
 """The RGB policy, its losses, and train_policy end to end on a tiny paired dataset (CPU)."""
 import json
 
+import numpy as np
+
 import pytest
 import torch
 
@@ -153,3 +155,95 @@ def test_train_policy_pointcloud_control(workspace, tmp_path):
     with pytest.raises(ValueError):              # the RGB-only dataset has no clouds
         make_paired(workspace / "datasets" / "pdn")
         _main.main("train_policy", stage.train_policy, argv=[a.replace("=pdc", "=pdn") for a in argv])
+
+
+def test_paired_dataset_blind_and_episode_fraction(workspace):
+    from dml.data.datasets import PairedDataset
+    root = make_paired(workspace / "datasets" / "pf")
+    full, blind = PairedDataset(root, "train"), PairedDataset(root, "train", input_field=None)
+    assert blind[0]["rgb"].numel() == 0 and torch.equal(blind[0]["action"], full[0]["action"])
+    half = PairedDataset(root, "train", fraction=0.5)
+    assert set(half.indices.tolist()) < set(full.indices.tolist())
+    env, ep = half.data.read("env_id")[half.indices], half.data.read("episode")[half.indices]
+    trajectories = {(int(a), int(b)) for a, b in zip(env, ep)}
+    all_env, all_ep = full.data.read("env_id")[full.indices], full.data.read("episode")[full.indices]
+    n_all = len({(int(a), int(b)) for a, b in zip(all_env, all_ep)})
+    assert len(trajectories) == round(0.5 * n_all)
+    # whole trajectories: every frame of a chosen (env, episode) is kept
+    keep = {(int(a), int(b)) for a, b in zip(env, ep)}
+    assert sum((int(a), int(b)) in keep for a, b in zip(all_env, all_ep)) == len(half)
+    assert np.array_equal(PairedDataset(root, "train", fraction=0.5).indices, half.indices)  # fixed seed
+
+
+def test_train_policy_blind_student(workspace, tmp_path):
+    from dml.stages import _main, train_policy as stage
+    make_paired(workspace / "datasets" / "pb", depth_action=True)
+    argv = ["device=cpu", "policy.dataset=pb", "policy.heldout_dataset=pb", "policy.input=none",
+            "policy.label_field=depth_action", "policy.fusion_hidden=32", "policy.action_units=[32,16,16]",
+            "policy.batch_size=4", "policy.num_workers=0", "policy.amp=none", "policy.log_every=1", "policy.epochs=1"]
+    _main.main("train_policy", stage.train_policy, argv=argv)
+    state = torch.load(tmp_path / "ckpt" / "best.pth", map_location="cpu")
+    assert state["policy"]["input"] == "none" and not any(k.startswith("encoder.") for k in state["model"])
+    from dml.policies.blind import BlindPolicy
+    model = BlindPolicy.from_checkpoint(state).eval()
+    obs = torch.randn(3, state["obs_dim"])
+    out = model(None, obs)
+    assert out["mu"].shape == (3, state["num_actions"]) and out["fused"].shape == (3, 256)
+    with pytest.raises(ValueError):  # no image feature to match the summary with
+        _main.main("train_policy", stage.train_policy, argv=argv + ["policy.target=act-3d"])
+    with pytest.raises(ValueError):  # no encoder to load
+        _main.main("train_policy", stage.train_policy, argv=argv + ["policy.encoder=enc-dino"])
+
+
+def test_train_policy_fraction_and_val_every(workspace, tmp_path):
+    from dml.stages import _main, train_policy as stage
+    make_paired(workspace / "datasets" / "pv")
+    argv = ["device=cpu", "policy.dataset=pv", "policy.train_fraction=0.5", "policy.val_every=2",
+            "policy.image_size=32", "policy.token_dim=4", "policy.fusion_hidden=32",
+            "policy.action_units=[32,16,16]", "policy.batch_size=2", "policy.num_workers=0",
+            "policy.amp=none", "policy.log_every=1", "policy.epochs=3", "policy.save_epochs=[1,2,3]"]
+    _main.main("train_policy", stage.train_policy, argv=argv)
+    ckpt = tmp_path / "ckpt"
+    # validated (and checkpointed) after epochs 2 and 3 only
+    assert not (ckpt / "epoch_1.pth").exists() and (ckpt / "epoch_2.pth").exists() and (ckpt / "epoch_3.pth").exists()
+    assert torch.load(ckpt / "last.pth", map_location="cpu")["epoch"] == 3
+    inputs = json.loads((tmp_path / "out" / "artifacts" / "inputs.json").read_text())
+    assert inputs["paired"]["train_fraction"] == 0.5
+
+
+def test_fit_summary(workspace, tmp_path):
+    from dml.stages import _main, fit_summary as stage
+    from dml.policies.summary_predictor import SummaryPredictor
+    make_paired(workspace / "datasets" / "ps")
+    argv = ["device=cpu", "fit_summary.dataset=ps", "fit_summary.heldout_dataset=ps", "fit_summary.hidden=[16]",
+            "fit_summary.epochs=2", "fit_summary.batch_size=4"]
+    _main.main("fit_summary", stage.fit_summary, argv=argv)
+    state = torch.load(tmp_path / "ckpt" / "summary_predictor.pth", map_location="cpu")
+    assert set(state["r2"]) == {"train", "val", "heldout"} and set(state["ridge_r2"]) == set(state["r2"])
+    model = SummaryPredictor.from_state(state).eval()
+    out = model(torch.randn(5, state["obs_dim"]))
+    assert out.shape == (5, 256)
+    # an all-zero network predicts the training mean on the summary's own scale
+    for prm in model.net.parameters():
+        torch.nn.init.zeros_(prm)
+    assert torch.allclose(model(torch.randn(2, state["obs_dim"])), model.sum_mean.expand(2, -1))
+    metrics = json.loads((tmp_path / "out" / "artifacts" / "metrics.json").read_text())
+    assert len(metrics["curve"]) == 2
+
+
+def test_summary_interventions():
+    from dml.policies.summary_predictor import SummaryPredictor, summary_fn
+    assert summary_fn("clean") is None
+    s = torch.arange(6.0)[:, None].expand(6, 256).clone()
+    shuffled = summary_fn("shuffled")(None, s)
+    assert sorted(shuffled[:, 0].tolist()) == s[:, 0].tolist()  # the same summaries, reassigned
+    with pytest.raises(ValueError):
+        summary_fn("predicted")  # needs a predictor
+    with pytest.raises(ValueError):
+        summary_fn("zeros")
+    model = SummaryPredictor(12, 256, (8,)).eval()
+    model.sum_mean.fill_(3.0)
+    assert torch.equal(summary_fn("mean", model)(torch.randn(4, 12), s[:4]), torch.full((4, 256), 3.0))
+    obs = torch.randn(4, 12)
+    with torch.no_grad():
+        assert torch.allclose(summary_fn("predicted", model)(obs, s[:4]), model(obs))

@@ -71,9 +71,19 @@ camera_cost:         # dml.stages.camera_cost: recording speed and size with the
   steps: 100         # steps timed without rendering, then the same number rendering every step
   sample_frames: 16  # frames kept for the compression estimate and the preview
 
+fit_summary:         # dml.stages.fit_summary: the depth policy's summary from the observation (analysis G2)
+  dataset: paired-data-v1.obs-summary   # depth-driven frames; only student_obs and summary are read
+  heldout_dataset: paired-data-heldout-v1.obs-summary
+  hidden: [1024, 1024]
+  epochs: 30
+  batch_size: 4096
+  lr: 1.0e-3
+  weight_decay: 0.0
+
 policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper Plan 2.4)
   dataset: paired-data-v1
   input: rgb         # rgb | pointcloud (the matched-budget depth control: the depth policy's PointNet, decision 0017)
+                    # | none (the blind student: no image, the same fusion and actor; target act)
   obs_clamp: 0.0     # input=pointcloud: clamp the normalized observation to +-this (the RGB policy's 5); 0 = off
   encoder: none      # none (enc-none) | random-frozen (enc-random-frozen) | a pretrained encoder's name
   freeze: false      # Experiment 3: keep the encoder fixed (compression, fusion, actor still train)
@@ -87,6 +97,8 @@ policy:              # dml.stages.train_policy: the RGB-and-touch policy (Paper 
   fusion_hidden: 512
   action_units: [512, 256, 256]   # the depth policy's actor MLP
   epochs: 20
+  train_fraction: 1.0  # < 1: train on this fraction of the training episodes (data efficiency, G3)
+  val_every: 1       # validate and checkpoint every this many epochs (and after the last)
   heldout_dataset: null  # e.g. paired-data-heldout-v1: also report BC on the held-out shapes every epoch
   save_epochs: []        # also keep epoch_<n>.pth after these epochs (best.pth and last.pth always)
   batch_size: 256
@@ -118,6 +130,9 @@ evaluate:
   objects: all       # all | train | heldout: the shapes evaluated (object-selection patch)
   occlusion_log: false  # noise.kind=occlude: log each episode's rectangle and the share of the object it hides
   exact_calibration: false  # depth policy: turn depth into points with the camera's true pose (no 1 cm noise)
+  summary: clean     # depth policy (analysis G2): clean | predicted (from the observation, by summary_predictor)
+                    # | shuffled (another env's summary at the same step) | mean (the training mean)
+  summary_predictor: null  # a dml.stages.fit_summary run (its summary_predictor.pth): predicted and mean
 
 # Inspection E (dml.stages.check_bc): BC error by action dimension and shape, observation size
 check_bc:

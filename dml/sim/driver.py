@@ -82,6 +82,24 @@ class PointCloudDriver:
         return torch.clamp(out["mu"], -1.0, 1.0)
 
 
+class BlindDriver:
+    """Run the blind student (a train_policy checkpoint with policy.input=none): it reads only the student
+    observation (task.env.is_distillation=True), no camera."""
+
+    def __init__(self, task: Any, checkpoint: Path):
+        from dml.policies.blind import BlindPolicy
+        state = torch.load(str(checkpoint), map_location="cpu")
+        assert state["policy"].get("input") == "none", "not a blind-student checkpoint"
+        self.model = BlindPolicy.from_checkpoint(state).to(task.rl_device).eval()
+        self.last_fused = None
+
+    @torch.no_grad()
+    def act(self, obs) -> torch.Tensor:
+        out = self.model(None, obs["student_obs"])
+        self.last_fused = out["fused"]
+        return torch.clamp(out["mu"], -1.0, 1.0)
+
+
 class RGBDriver:
     """Run an RGB-and-touch policy (a dml.stages.train_policy checkpoint) in the task: each step renders
     the policy camera (`rig`, placed and colored by the caller) and reads the student observation, which
