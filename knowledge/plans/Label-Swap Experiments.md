@@ -89,3 +89,9 @@ evaluation stream (GPU memory rule: at most 1 simulator + 2 trainings per GPU).
   four training streams (`s1a`–`s1d`), GPU 0 two evaluation streams (now `e0c`, `e0d`, which also carry the
   analysis evals); the old queue runners were stopped and their five in-flight runs finished and uploaded
   by `adopt` jobs. New estimate: everything (with G1–G3) ends about 26 h after 00:15 UTC Dec 4.
+- 00:44–00:51 UTC: **9 trainings failed with CUDA out of memory** (my error in the rebalance: the seed-1
+  `none` trainings ran on GPU 1 and the seed-0 `enc-dino-da` ones on GPU 0, not the reverse, so the new GPU-1
+  streams `s1a`/`s1b` were gated on the wrong runs and started a fifth and sixth training on GPU 1). Stopped
+  `s1a`/`s1b`; moved the 11 failed or stopped runs to `/workspace/failed/` (the failed ones are also in GCS
+  `experiments/` with exit code 1: ignore them); requeued all 16 of their trainings as `s1a2`/`s1b2`, gated on
+  the seed-1 `none` trainings. No result was lost; the cost is about 45 minutes of two training streams.
