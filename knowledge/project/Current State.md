@@ -28,7 +28,8 @@ label-swap and analysis runs are in GCS with exit code 0; every training has `be
   G3's 20%-data, quarter-step `enc-dino-da` run reaches 7.80 held-out turns against 6.78 for the full run.
 - Vision is worth about 45% of CRR (blind student ~455; upstream's no-point-cloud student 480; RGB ~810;
   depth 853). The depth policy uses its summary; an observation-predicted one keeps 68% / 83%.
-- `lx` is stopped (disk kept, still billed for storage); destroying it needs the user's OK. `g4` is destroyed.
+- `lx` and `g4` are destroyed (lx 2026-12-04 22:10 UTC at the user's request, after the GCS check); no Vast
+  instances remain. The user will discuss the results next.
 - Possible follow-up (not approved): full-data training stopped early, or chosen on held-out BC.
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
@@ -277,7 +278,7 @@ Then: encoder probes; evaluations (step 10).
   `eval_depth_nopc_it{1000,3000,5000}`, `h_depth_nopc_it5000`) were confirmed in GCS with exit 0.
 - **Credit:** $50.45 at 2026-12-03 21:21 EST after the user added $20; about $28 more is needed to finish
   everything on `lx` and `g4`. $46.56 at 23:54 EST with only `lx` left ($1.07/hr).
-- **`lx`** (Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
+- **`lx`** (destroyed 2026-12-04 22:10 UTC; Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
   for the label-swap experiments. Isaac Gym jobs run on GPU 0 only; trainings are pinned with
   `CUDA_VISIBLE_DEVICES`. Every earlier machine has been destroyed (the last seven on 2026-12-02 at the user's
   request); all data, checkpoints and run outputs are in `gs://dml-final-512920-mlinfra/in-hand-rotation/`
