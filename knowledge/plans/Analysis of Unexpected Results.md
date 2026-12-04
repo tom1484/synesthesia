@@ -112,3 +112,32 @@ Code: commit `77be19b` (tests 143 passed, 5 skipped, on `lx`).
   never reads: 2.7 s per iteration (load 1.2 s, train 1.4 s) instead of 8.7 s, about 4 h for 5,000
   iterations on `g4` (run `20261204-003743-train_depth-policy-nopc_s0`; an earlier start without the fix
   was stopped after a few iterations and not uploaded).
+
+## Results
+
+500 episodes each, evaluation seed 0, mean actions, `task=axis_x_pc`; `eval_` = all 16 shapes, `h_` = held-out
+shapes only. Standard error about 22 for both.
+
+**G2, depth-policy summary interventions (complete, 2026-12-04 02:04 UTC):**
+
+| Summary the actor sees | All shapes | Held-out shapes |
+| --- | --- | --- |
+| clean (its own) | 829.9 | 665.9 |
+| predicted from the observation (R² 0.81) | 563.5 (68%) | 552.4 (83%) |
+| shuffled (another env's, same step) | 82.2 (10%) | 92.8 (14%) |
+| mean | 104.8 (13%) | 94.7 (14%) |
+
+- Clean reproduces `depth-policy-v1` (852.8) within about 1 SE, so the hook changes nothing by itself.
+- **L3, used: yes.** Replacing the summary with an uninformative one collapses the depth policy to 10–14%
+  of its CRR: it acts on the point cloud, not just on joints and touch. (Those two conditions are also
+  out of distribution, so they bound "used" from above, not "needed".)
+- **What the point cloud adds beyond the observation:** a summary predicted from the observation alone keeps
+  68% of CRR on all shapes and 83% on held-out shapes. The remaining gap (266 / 114) is an upper bound on
+  the value of the summary's part that the observation cannot predict, because the predictor's own errors
+  (R² 0.81) also cost turns.
+
+**G1, blind student (5 of 12 evaluations, 2026-12-04 02:30 UTC):** trained to 20 epochs on all 3 seeds of
+both labels (val BC x2e 0.349, x2d 0.105; held-out-shape BC x2e 1.22–1.25, x2d 0.20–0.22). CRR so far:
+all shapes x2e s0 453.4; held-out x2e s0 394.0, s1 469.6, x2d s0 413.3, s1 401.4. Against the RGB students
+on depth labels (about 800–820 on all shapes, 700–740 held-out), a student without vision reaches a little
+over half: vision is needed (L4) for the rest. The remaining evaluations finish around 05:00 UTC.
