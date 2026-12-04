@@ -197,6 +197,6 @@ label-swap run (seeds 0, 1 only, for a like comparison).
   Results. Students are evaluated past their best for new shapes because `best.pth` is chosen on training
   shapes.
 - On depth labels less data gives higher held-out BC (0.37–0.53 against 0.26–0.31) yet equal or slightly more
-  turns (`enc-dino-da` 7.14 against 6.85, about 1.7 SE): BC on held-out shapes predicts turns only roughly.
+  turns (`enc-dino-da` 7.14 against 6.85, about 1.5 SE): BC on held-out shapes predicts turns only roughly.
 - A cheap follow-up (not run): full-data training stopped at 2–5 epochs, or checkpoints saved every epoch and
   chosen on the held-out recording, to see whether every cell gains about a turn on held-out shapes.

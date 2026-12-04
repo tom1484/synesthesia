@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-04 00:25 UTC
+Updated: 2026-12-04 22:30 UTC
 
 ## Current Objective
 
@@ -16,24 +16,20 @@ Steps and status: [[experiments/Experiment Plan]]. Names: Paper Plan Appendix A.
 
 ## Active Work
 
-**Label-swap experiments (running since 2026-12-03 19:05 UTC on `lx`)**: [[plans/Label-Swap Experiments]], approved
-by the user ("Go with all Tiers with 2 4090 machine at full speed"). One expert-driven recording
-(`paired-expert-v2`, in GCS) stores both the expert's and the depth policy's actions on the same frames
-(`depth_action`, code `a300b76`), so the pretraining gain can be compared across targets on identical states.
-42 trainings (Tier 1: 3 fine-tuned encoders × 2 labels; Tier 2: 3 frozen encoders × 2 labels; Tier 3: `act-3d`
-on expert labels; 3 seeds each) and 84 evaluations. Evaluations turned out 2.6× slower than planned, so the
-queues were rebalanced 2026-12-04 00:01–00:11 UTC: GPU 1 trains (`s1a`–`s1d`, then G3 in `s1e`–`s1h`), GPU 0
-evaluates (`e0c`, `e0d`, label-swap and analysis evals merged) and runs `g1`; `adopt`/`adopt2` finish and upload
-the runs whose old queue runners were stopped. Job files `/workspace/runtime/lx2/`. `/workspace/final_stop.sh`
-(tmux `final-stop`) stops `lx` when every queue in `/workspace/stop_wait.txt` ends (about 26 h after 00:15 UTC).
-
-**Analysis of unexpected results (approved 2026-12-03: "go all G1 to G4")**: [[plans/Analysis of Unexpected Results]],
-code `77be19b`. G1 blind student and G2 depth-policy summary interventions (predictor R² 0.81 val, 0.84 held-out)
-in queue `g1` and the eval streams on `lx`; G3 data efficiency on `lx` GPU 1 after the label swap.
-**G1, G2 and G4 are complete** (results in the plan's "Results" section): vision is worth about 45% of CRR
-(blind student ~455, upstream's no-point-cloud student 480, against ~810 RGB / 853 depth); the depth policy
-uses its summary, and an observation-predicted summary keeps 68% / 83%. `g4` is destroyed.
-Local watcher: `scratchpad/lx/watch2.sh` with `HOSTS=lx`.
+**Label-swap experiments and analysis G1–G4: all runs complete (2026-12-04 22:02 UTC)**, results in
+[[plans/Label-Swap Experiments]] ("Results") and [[plans/Analysis of Unexpected Results]] ("Results"). All 188
+label-swap and analysis runs are in GCS with exit code 0; every training has `best.pth` there.
+- Pretraining's held-out gain on expert labels (interaction +0.55 / +0.37 turns for `enc-dino` / `enc-dino-da`)
+  is protection from overfitting the training shapes: a frozen random ViT matches every pretrained encoder on
+  held-out shapes; only fine-tuning from random initialization falls behind. Pretrained features add nothing
+  frozen; fine-tuned they help on training shapes (+0.3–0.6). `enc-dino-da` = `enc-dino`; `act-3d` does not
+  help on expert labels.
+- On expert labels every full run is past its best on held-out shapes (held-out BC lowest at epochs 1–3);
+  G3's 20%-data, quarter-step `enc-dino-da` run reaches 7.80 held-out turns against 6.78 for the full run.
+- Vision is worth about 45% of CRR (blind student ~455; upstream's no-point-cloud student 480; RGB ~810;
+  depth 853). The depth policy uses its summary; an observation-predicted one keeps 68% / 83%.
+- `lx` is stopped (disk kept, still billed for storage); destroying it needs the user's OK. `g4` is destroyed.
+- Possible follow-up (not approved): full-data training stopped early, or chosen on held-out BC.
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
