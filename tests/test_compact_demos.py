@@ -81,6 +81,8 @@ def test_save_and_load_files(tmp_path, monkeypatch, fmt):
     out = cd.load_demos(path)
     assert torch.equal(out[3][..., 3:], data[3][..., 3:])
     assert (out[3][..., :3] - data[3][..., :3]).abs().max() <= (0 if fmt != "compact-f16" else 1.3e-4)
+    no_pc = cd.load_demos(path, pointcloud=False)  # the no-pc ablation: same obs, actions, sigmas; no cloud
+    assert no_pc[3] is None and all(torch.equal(a, b) for a, b in zip(no_pc[:3], out[:3]))
 
 
 def test_unknown_format_is_refused(tmp_path, monkeypatch):

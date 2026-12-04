@@ -132,9 +132,12 @@ def replace_padding(pc: torch.Tensor) -> torch.Tensor:
     return pc
 
 
-def load_demos(path: str, map_location=None):
-    """(obs, actions, sigmas, pointcloud) from either format."""
+def load_demos(path: str, map_location=None, pointcloud: bool = True):
+    """(obs, actions, sigmas, pointcloud) from either format. pointcloud=False skips rebuilding the cloud
+    (None in its place): the no-pc ablation never reads it, and rebuilding is most of the load time."""
     d = torch.load(path, map_location=map_location)
     if isinstance(d, dict) and d.get("format") == FORMAT:
+        if not pointcloud:
+            return d["obs"], d["actions"], d["sigmas"], None
         return unpack(d)
-    return d
+    return d if pointcloud else (*d[:3], None)

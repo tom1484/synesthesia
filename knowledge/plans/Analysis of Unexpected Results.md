@@ -108,4 +108,7 @@ Code: commit `77be19b` (tests 143 passed, 5 skipped, on `lx`).
   512-256-256 MLP on the student observation; `ABLATION=no-pc dml/wrappers/train_depth_policy.sh`), on
   `expert-demos-v1`, 5,000 iterations as `depth-policy-v1`; `DepthPolicy` detects a checkpoint without
   `pc_encoder` and runs it on the observation alone. Evaluated at iterations 1,000, 3,000 and 5,000 (all
-  shapes) and 5,000 (held-out only).
+  shapes) and 5,000 (held-out only). `load_demos(..., pointcloud=False)` skips rebuilding the clouds this mode
+  never reads: 2.7 s per iteration (load 1.2 s, train 1.4 s) instead of 8.7 s, about 4 h for 5,000
+  iterations on `g4` (run `20261204-003743-train_depth-policy-nopc_s0`; an earlier start without the fix
+  was stopped after a few iterations and not uploaded).

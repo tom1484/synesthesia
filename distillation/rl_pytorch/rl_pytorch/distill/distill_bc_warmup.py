@@ -440,17 +440,20 @@ class DistillWarmUpTrainer:
             load_dir = os.path.join(self.teacher_data_dir, random.choice(teacher_file_list)) 
             print(load_dir)
             # dml: reads upstream's tuple files and the compact format (compact_demos.py) alike
-            teacher_obs_tmp, teacher_actions_tmp, teacher_sigmas_tmp, teacher_pointcloud_tmp = load_demos(load_dir)
+            # dml: the no-pc ablation skips rebuilding point clouds it never reads
+            teacher_obs_tmp, teacher_actions_tmp, teacher_sigmas_tmp, teacher_pointcloud_tmp = load_demos(
+                load_dir, pointcloud=self.ablation_mode != "no-pc")
             # dml: whole tensors, concatenated once below, instead of extend() row by row and stack()
             teacher_obs_storage.append(teacher_obs_tmp.cpu())
             teacher_actions_storage.append(teacher_actions_tmp.cpu())
             teacher_sigmas_storage.append(teacher_sigmas_tmp.cpu())
-            teacher_pointcloud_storage.append(teacher_pointcloud_tmp.cpu())
+            if teacher_pointcloud_tmp is not None:
+                teacher_pointcloud_storage.append(teacher_pointcloud_tmp.cpu())
 
         teacher_obs_storage = torch.cat(teacher_obs_storage, dim=0)
         teacher_actions_storage = torch.cat(teacher_actions_storage, dim=0)
         teacher_sigmas_storage = torch.cat(teacher_sigmas_storage, dim=0)
-        teacher_pointcloud_storage = torch.cat(teacher_pointcloud_storage, dim=0)
+        teacher_pointcloud_storage = torch.cat(teacher_pointcloud_storage, dim=0) if teacher_pointcloud_storage else None
         t_loaded = time.time()
         
         if self.ablation_mode == "no-tactile":
