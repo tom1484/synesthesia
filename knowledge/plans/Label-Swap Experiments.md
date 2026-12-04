@@ -82,3 +82,10 @@ evaluation stream (GPU memory rule: at most 1 simulator + 2 trainings per GPU).
   correlation 0.973 and mean |difference| 0.126 on training shapes; 0.912 and 0.204 on held-out shapes (the
   two labels part most on new shapes; see [[plans/Analysis of Unexpected Results]] R5). The first four
   trainings (Tier 1, seed 0) run on both GPUs and log the right label field.
+- 2026-12-04 00:15 UTC: **evaluations are 2.6× slower than planned** when they share GPU 0 with two
+  trainings (2,186 s for one held-out eval against 834 s before), so one eval stream would have needed about
+  50 h. Isaac Gym cannot run on GPU 1 on this machine (with `sim_device=cuda:1` upstream indexes tensors on
+  `cuda:0`; with `CUDA_VISIBLE_DEVICES=1` PhysX fails with "invalid device ordinal"). Rebalanced: GPU 1 runs
+  four training streams (`s1a`–`s1d`), GPU 0 two evaluation streams (now `e0c`, `e0d`, which also carry the
+  analysis evals); the old queue runners were stopped and their five in-flight runs finished and uploaded
+  by `adopt` jobs. New estimate: everything (with G1–G3) ends about 26 h after 00:15 UTC Dec 4.

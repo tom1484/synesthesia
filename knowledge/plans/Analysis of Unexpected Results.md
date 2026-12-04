@@ -1,8 +1,8 @@
 # Analysis of Unexpected Results
 
-Status: **proposed 2026-12-03** (user: "we should provide detailed analysis for each experiment result that
-doesn't match our expectations"). Not yet approved: the GPU items G1–G4 below need the user's OK; the
-offline items cost nothing. Runs beside [[plans/Label-Swap Experiments]] on the same machine.
+Status: **approved 2026-12-03** (user: "we should provide detailed analysis for each experiment result that
+doesn't match our expectations"; then "go all G1 to G4"). G1–G3 run on `lx` beside
+[[plans/Label-Swap Experiments]]; G4 on its own 1× 4090 (`g4`). See "Runs" below for what was queued.
 
 ## Four questions about information
 
@@ -87,3 +87,25 @@ Expected: a wider RGB gap on held-out shapes.
 | G2 | depth-policy interventions: an observation-to-summary MLP, a small depth-driven recording to fit it, 3 interventions × 2 evaluations | about 2 h | about $2 |
 | G3 (optional) | data efficiency: none / `enc-dino-da` × 5%, 20% × 2 labels × 2 seeds, 32 evals | about 5 h | about $5 |
 | G4 (optional) | upstream's recipe without the point cloud, 5,000 iterations | about 11 h | about $6–12 |
+
+## Runs (2026-12-04)
+
+Code: commit `77be19b` (tests 143 passed, 5 skipped, on `lx`).
+
+- **G1, blind student** (`policy.input=none`, `dml/policies/blind.py`): the RGB student's fusion and action
+  layers with the image feature fixed at zero; `driver=blind` evaluates it under `task=axis_x_pc` like the RGB
+  students. Runs `train_blind_act-{x2e,x2d}_s{0,1,2}` (queue `g1`, GPU 0), evals `h_`/`eval_blind_act-*`.
+- **G2, depth-policy summary interventions** (`evaluate.summary=clean|predicted|shuffled|mean`,
+  `dml/policies/summary_predictor.py`): the PointNet output the actor sees is replaced (a forward hook);
+  `shuffled` reassigns the same step's summaries across envs. Predictor `fit_summary_v1` (`dml.stages.fit_summary`,
+  MLP 340 → 1024 → 1024 → 256 on the observation and summary fields of `paired-data-v1`, downloaded alone,
+  1.5 GB): **R² 0.814 val, 0.842 held-out shapes** (ridge 0.759 / 0.800). Evals `h_`/`eval_depth_summary-*`.
+- **G3, data efficiency** (`policy.train_fraction`, whole (env, episode) trajectories, fixed subset seed 0;
+  `policy.val_every`): none / `enc-dino-da` × {x2e, x2d} × {5%: 100 epochs, 20%: 25 epochs (both 5 full-data
+  epochs of steps, a quarter of a full run)} × seeds 0, 1. Runs `train_rgb_*_act-*_{f05,f20}_s*`
+  (queues `s1e`–`s1h`, GPU 1, after the label-swap trainings); held-out evals only.
+- **G4, upstream's no-point-cloud student**: upstream's own `no-pc` ablation in `distill_bc_warmup.py` (the same
+  512-256-256 MLP on the student observation; `ABLATION=no-pc dml/wrappers/train_depth_policy.sh`), on
+  `expert-demos-v1`, 5,000 iterations as `depth-policy-v1`; `DepthPolicy` detects a checkpoint without
+  `pc_encoder` and runs it on the observation alone. Evaluated at iterations 1,000, 3,000 and 5,000 (all
+  shapes) and 5,000 (held-out only).
