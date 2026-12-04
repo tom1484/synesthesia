@@ -136,8 +136,23 @@ shapes only. Standard error about 22 for both.
   the value of the summary's part that the observation cannot predict, because the predictor's own errors
   (R² 0.81) also cost turns.
 
-**G1, blind student (5 of 12 evaluations, 2026-12-04 02:30 UTC):** trained to 20 epochs on all 3 seeds of
-both labels (val BC x2e 0.349, x2d 0.105; held-out-shape BC x2e 1.22–1.25, x2d 0.20–0.22). CRR so far:
-all shapes x2e s0 453.4; held-out x2e s0 394.0, s1 469.6, x2d s0 413.3, s1 401.4. Against the RGB students
-on depth labels (about 800–820 on all shapes, 700–740 held-out), a student without vision reaches a little
-over half: vision is needed (L4) for the rest. The remaining evaluations finish around 05:00 UTC.
+**G1, blind student (complete, 2026-12-04 03:55 UTC):** 20 epochs, 3 seeds per label (val BC x2e 0.349,
+x2d 0.105; held-out-shape BC x2e 1.22–1.25, x2d 0.20–0.22). CRR, seeds 0 / 1 / 2, mean ± standard error
+over seeds:
+
+| Labels | All shapes | Mean | Held-out shapes | Mean |
+| --- | --- | --- | --- | --- |
+| expert (x2e) | 453.4 / 445.5 / 479.1 | 459.3 ± 10.1 | 394.0 / 469.6 / 461.6 | 441.7 ± 24.0 |
+| depth policy (x2d) | 448.0 / 445.6 / 460.2 | 451.3 ± 4.5 | 413.3 / 401.4 / 394.8 | 403.2 ± 5.4 |
+
+- **L4, needed: yes, for about 45%.** RGB students on depth labels reach 800–820 on all shapes (3-seed
+  means, #1–#6) and about 700–740 on held-out shapes; the same student without vision reaches about 455 and
+  420, a little over half. Touch and proprioception alone solve part of the task, not most of it.
+- The label source does not matter without vision (all shapes 459 vs 451, within noise; held-out 442 vs
+  403, about 1.6 SE, suggestive at most), even though depth labels are three times easier to fit (val BC
+  0.105 vs 0.349).
+- The blind student is below the depth policy fed an observation-predicted summary (564 / 552). Both act on
+  the observation alone, so the gap is not information: it comes from training (that actor learned on real
+  summaries, on far more samples than the 12 M a student gets).
+- G4's first checkpoint (upstream's own no-point-cloud student, iteration 1,000: 463.7 on all shapes) matches
+  the blind student, so far.
