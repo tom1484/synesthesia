@@ -95,3 +95,61 @@ evaluation stream (GPU memory rule: at most 1 simulator + 2 trainings per GPU).
   `s1a`/`s1b`; moved the 11 failed or stopped runs to `/workspace/failed/` (the failed ones are also in GCS
   `experiments/` with exit code 1: ignore them); requeued all 16 of their trainings as `s1a2`/`s1b2`, gated on
   the seed-1 `none` trainings. No result was lost; the cost is about 45 minutes of two training streams.
+- 2026-12-04 22:02 UTC (17:02 EST): `lx` stopped itself (final-stop: every queue ended), 4–5 h earlier
+  than estimated because the G1/G2 evaluations need no camera rendering (about 5 min each). All 176 queued
+  runs plus the 12 earlier Tier 1 runs are in GCS with exit code 0 (latest run per name), and all 56
+  trainings have `checkpoints/best.pth` there. Watcher: no failed job after the OOM incident.
+
+## Results
+
+500-episode evaluations, seed 0, mean actions; held-out = the 4 held-out shapes only (the main metric), all =
+all 16 shapes. Turns, mean over 3 seeds ± seed SE. Episode noise alone gives each cell mean an SE of about
+0.11 (not the 0.07 planned), each gain about 0.16, each interaction about 0.23. `none` is the same ViT-tiny
+from random initialization, fine-tuned; `random-frozen` is that ViT left at its random weights.
+
+| Encoder | Held-out x2e | Held-out x2d | All x2e | All x2d | Held-out BC x2e / x2d (final) |
+| --- | --- | --- | --- | --- | --- |
+| fine-tuned from random (`none`) | 6.13 ± 0.10 | 6.51 ± 0.14 | 7.47 ± 0.01 | 7.65 ± 0.05 | 2.53 / 0.30 |
+| fine-tuned `enc-dino` | 6.95 ± 0.06 | 6.78 ± 0.06 | 8.48 ± 0.21 | 8.18 ± 0.05 | 2.09 / 0.27 |
+| fine-tuned `enc-dino-da` | 6.80 ± 0.12 | 6.80 ± 0.06 | 8.30 ± 0.17 | 8.03 ± 0.06 | 2.02 / 0.26 |
+| frozen random | 6.90 ± 0.05 | 6.56 ± 0.10 | 7.92 ± 0.13 | 7.34 ± 0.08 | 1.70 / 0.23 |
+| frozen `enc-dino` | 6.88 ± 0.06 | 6.51 ± 0.07 | 8.02 ± 0.10 | 7.57 ± 0.06 | 1.70 / 0.24 |
+| frozen `enc-dino-da` | 6.98 ± 0.12 | 6.58 ± 0.13 | 7.95 ± 0.01 | 7.38 ± 0.09 | 1.72 / 0.23 |
+| `none`, `act-3d` | 5.96 ± 0.25 | | 7.19 ± 0.10 | | 2.54 / |
+| `enc-dino-da`, `act-3d` | 6.90 ± 0.12 | | 8.32 ± 0.15 | | 2.03 / |
+| blind (G1) | 4.11 ± 0.23 | 3.75 ± 0.05 | 4.28 ± 0.09 | 4.21 ± 0.05 | 1.23 / 0.21 |
+
+Val BC (training shapes): x2e 0.109–0.130, x2d 0.042–0.046. CRR tables and per-run numbers:
+`metrics.json` of each `h_`/`eval_` run in GCS.
+
+**Decision rules** (held-out turns; ± seed SE):
+- **Interaction ≥ 0.4: mostly met.** Pretraining gain over `none` on x2e / x2d: `enc-dino` +0.82 / +0.27
+  (interaction +0.55 ± 0.19), `enc-dino-da` +0.67 / +0.30 (+0.37 ± 0.22). On all shapes +0.48 and +0.46.
+  Same states, so the target, not the states, makes most of the difference. E1/E5 replicate (6.13 / 6.80
+  here against 6.07 / 6.62).
+- **Gains on x2d are small but positive** (+0.27 / +0.30 held-out, +0.53 / +0.38 all), where on the depth
+  policy's own states (v1) they were about zero: the expert-driven states add a smaller part.
+- **`enc-dino-da` − `enc-dino` on x2e: −0.15 ± 0.14** (< 0.3): the depth-aware part does not matter;
+  DINOv2 distillation alone suffices.
+- **Frozen `enc-dino-da` − frozen random on x2e: +0.08 ± 0.13** (< 0.3; x2d +0.02): **the pretrained
+  features do not carry the gain.**
+- **Tier 3, `act-3d` − `act` on x2e: `none` −0.17 ± 0.27, `enc-dino-da` +0.10 ± 0.17** (all shapes −0.27,
+  +0.02): the depth policy's summary as an extra target does not help a student copy the expert (Paper Plan
+  Q2: the two sources do not combine this way).
+
+**What the gain is: protection from overfitting the training shapes.** On held-out shapes with expert
+labels, every encoder reaches 6.8–7.0 turns except one: fine-tuning from random initialization (6.13). A
+frozen random ViT does as well as any pretrained encoder, frozen or fine-tuned. The held-out BC column
+tracks it: fine-tuning from random ends at 2.53, fine-tuned pretrained encoders at 2.02–2.09, frozen ones at
+1.70. On expert labels the held-out BC of every full run is lowest after 1–3 epochs (1.2–1.4) and rises
+for the rest of training while val BC keeps falling, and `best.pth` (lowest val BC) picks a late epoch. On
+depth labels held-out BC falls the whole way (no overfitting): the depth policy acts on a camera view, joints
+and touch as the student does, while the expert acts on privileged state, so a student fitting the expert
+closely learns shape-specific shortcuts. Pretrained initialization or freezing limits that. On all shapes (mostly training
+shapes) fine-tuning from a pretrained encoder does add +0.3–0.6 over frozen encoders, while frozen pretrained
+≈ frozen random (8.02 / 7.95 vs 7.92): pretraining helps the student fit the training shapes, not generalize.
+
+Also: students copying the depth policy on the expert's states reach 8.03–8.18 turns on all shapes with
+pretrained encoders, above the depth policy itself (7.83) and the v1 students on its own states (CRR 875 vs
+814 for `enc-dino-da`, about 3 SE; `none` 833 vs 820, within noise): the expert's states are better training data for the same labels.
+G3 (data efficiency, same runs' encoders) is in [[plans/Analysis of Unexpected Results]].

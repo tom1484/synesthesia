@@ -176,3 +176,27 @@ checking all six runs in GCS):** run `20261204-003743-train_depth-policy-nopc_s0
 - So vision (point cloud or RGB) is worth about 45% of the task here. What earlier looked like "the point
   cloud adds nothing" (the point-cloud control #10 at 733, below the RGB students) is a student failing to
   copy from point clouds, not point clouds lacking information.
+
+**G3, data efficiency (complete, 2026-12-04 22:02 UTC):** held-out turns, seeds 0 / 1, and held-out BC at the
+last epoch. 5% and 20% runs train for a quarter of a full run's steps (11.7k against 47.5k); 100% is the
+label-swap run (seeds 0, 1 only, for a like comparison).
+
+| Encoder, labels | 5% | 20% | 100% | Held-out BC 5% / 20% / 100% |
+| --- | --- | --- | --- | --- |
+| `none`, x2e | 6.83 (6.95 / 6.70) | 6.93 (6.86 / 6.99) | 6.15 (5.99 / 6.31) | 1.63 / 1.71 / 2.54 |
+| `none`, x2d | 6.56 (6.53 / 6.60) | 6.54 (6.64 / 6.45) | 6.42 (6.24 / 6.61) | 0.53 / 0.40 / 0.31 |
+| `enc-dino-da`, x2e | 7.04 (7.13 / 6.95) | **7.80** (7.90 / 7.70) | 6.78 (6.99 / 6.58) | 1.34 / 1.35 / 2.04 |
+| `enc-dino-da`, x2d | 6.81 (6.88 / 6.73) | 7.14 (7.19 / 7.09) | 6.85 (6.93 / 6.77) | 0.53 / 0.37 / 0.26 |
+
+- **Less training beats more on held-out shapes, most of all on expert labels.** `enc-dino-da` on x2e with
+  20% of the data and a quarter of the steps reaches 7.80 held-out turns, about 1 turn above the full run
+  (6.78) and above every full-data cell of the label swap (best 6.98). Episode noise gives each 2-seed mean
+  an SE of about 0.13, so the gap is about 5 SE.
+- It is the amount of fitting, not the amount of data: the full runs' held-out BC on x2e is lowest after
+  1–3 epochs (1.2–1.4, the same as the 20% runs reach) and rises from there; see the label-swap plan's
+  Results. Students are evaluated past their best for new shapes because `best.pth` is chosen on training
+  shapes.
+- On depth labels less data gives higher held-out BC (0.37–0.53 against 0.26–0.31) yet equal or slightly more
+  turns (`enc-dino-da` 7.14 against 6.85, about 1.7 SE): BC on held-out shapes predicts turns only roughly.
+- A cheap follow-up (not run): full-data training stopped at 2–5 epochs, or checkpoints saved every epoch and
+  chosen on the held-out recording, to see whether every cell gains about a turn on held-out shapes.
