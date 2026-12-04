@@ -156,3 +156,23 @@ over seeds:
   summaries, on far more samples than the 12 M a student gets).
 - G4's first checkpoint (upstream's own no-point-cloud student, iteration 1,000: 463.7 on all shapes) matches
   the blind student, so far.
+
+**G4, upstream's no-point-cloud student (complete, 2026-12-04 04:44 UTC; `g4` destroyed 04:58 UTC after
+checking all six runs in GCS):** run `20261204-003743-train_depth-policy-nopc_s0`, same recipe and budget as
+`depth-policy-v1` without the point cloud.
+
+| Iteration | All shapes | Held-out shapes |
+| --- | --- | --- |
+| 1,000 | 463.7 | |
+| 3,000 | 493.9 | |
+| 5,000 | 480.0 | 430.0 |
+| `depth-policy-v1` (with the point cloud), 5,000 | 852.8 | 665.9 (G2 clean) |
+
+- **R3 answered: the point cloud helps here as much as upstream says.** Under upstream's own recipe, removing
+  it costs 44% of CRR on all shapes (853 → 480) and 35% on held-out shapes (666 → 430). Training had
+  plateaued (3,000 → 5,000 within noise), so this is not an undertrained baseline.
+- It matches our blind student (459 / 451 on all shapes, 442 / 403 held-out): two independent recipes put
+  the no-vision ceiling at about 450–490 on this task.
+- So vision (point cloud or RGB) is worth about 45% of the task here. What earlier looked like "the point
+  cloud adds nothing" (the point-cloud control #10 at 733, below the RGB students) is a student failing to
+  copy from point clouds, not point clouds lacking information.

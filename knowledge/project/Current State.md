@@ -29,9 +29,11 @@ the runs whose old queue runners were stopped. Job files `/workspace/runtime/lx2
 
 **Analysis of unexpected results (approved 2026-12-03: "go all G1 to G4")**: [[plans/Analysis of Unexpected Results]],
 code `77be19b`. G1 blind student and G2 depth-policy summary interventions (predictor R² 0.81 val, 0.84 held-out)
-in queue `g1` and the eval streams on `lx`; G3 data efficiency on `lx` GPU 1 after the label swap; G4 upstream's
-`no-pc` student on `g4` (queues `g4train`, `g4eval`; `g4eval` stops the instance at the end).
-Local watcher: `scratchpad/lx/watch2.sh` (both machines).
+in queue `g1` and the eval streams on `lx`; G3 data efficiency on `lx` GPU 1 after the label swap.
+**G1, G2 and G4 are complete** (results in the plan's "Results" section): vision is worth about 45% of CRR
+(blind student ~455, upstream's no-point-cloud student 480, against ~810 RGB / 853 depth); the depth policy
+uses its summary, and an observation-predicted summary keeps 68% / 83%. `g4` is destroyed.
+Local watcher: `scratchpad/lx/watch2.sh` with `HOSTS=lx`.
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
@@ -274,12 +276,11 @@ Then: encoder probes; evaluations (step 10).
 
 ## Instances and budget
 
-- **`g4`** (Vast, offer 62371034; 1× RTX 4090, EPYC 7742, 120 GB disk; $0.473/hr), launched 2026-12-04 00:15 UTC
-  for G4; holds `expert-demos-v1` (30 GB pulled from GCS, about $3.70 of egress). The user approved destroying it
-  (2026-12-03 21:30 EST) once it has stopped and its G4 runs (`train_depth-policy-nopc_s0`,
-  `eval_depth_nopc_it{1000,3000,5000}`, `h_depth_nopc_it5000`) are confirmed in GCS.
+- **`g4`** (Vast, $0.473/hr) ran G4 from 2026-12-04 00:15 to 04:54 UTC; destroyed 04:58 UTC at the user's
+  request after all six of its runs (`pull_expert-demos-v1`, `train_depth-policy-nopc_s0`,
+  `eval_depth_nopc_it{1000,3000,5000}`, `h_depth_nopc_it5000`) were confirmed in GCS with exit 0.
 - **Credit:** $50.45 at 2026-12-03 21:21 EST after the user added $20; about $28 more is needed to finish
-  everything on `lx` and `g4`.
+  everything on `lx` and `g4`. $46.56 at 23:54 EST with only `lx` left ($1.07/hr).
 - **`lx`** (Vast 63936908; 2× RTX 4090, EPYC 9654P, 377 GB RAM, 360 GB disk; $1.073/hr), launched 2026-12-03
   for the label-swap experiments. Isaac Gym jobs run on GPU 0 only; trainings are pinned with
   `CUDA_VISIBLE_DEVICES`. Every earlier machine has been destroyed (the last seven on 2026-12-02 at the user's
