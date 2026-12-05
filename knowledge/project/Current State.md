@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-04 22:30 UTC
+Updated: 2026-12-05
 
 ## Current Objective
 
@@ -44,6 +44,20 @@ interventions); a "Latest results" block in the Summary; two bullets in section 
 "Early stopping" question; the new plans in the appendix. Four older claims the new results revise are open
 suggestions for the user to accept (Summary pretraining bullet, 4.2 reading, section 6 pretrained-features bullet,
 the frozen-random question). Five earlier suggestions by others remain open, untouched.
+
+**Midpoint report v2 (2026-12-05):** the user found the report's labels hard to read (mixed "#1", "E5", "Exp 1",
+"A–E", "N1", "S1"). A rewrite with descriptive names is a new Claude Doc, "Seeing Depth Without a Depth Camera:
+Midpoint Report v2" (https://claude.ai/artifact/6Xos2fPJxD7NEeHm7cCQYW); the first report is kept unchanged. Same
+content and numbers (from the first report at rev 66), no section numbers. Naming system (use it in anything
+written for the user from now on; its appendix maps every old label and run-name part):
+- Encoders: scratch (was `none`), DINO, DINO+DA, DINO+DA ViT-Small, frozen random / DINO / DINO+DA.
+- Targets: actions only (`act`), with summary loss (`act-3d`). Labels: depth-policy labels, expert labels;
+  data: depth-driven, expert-driven. Others: jitter-trained, point-cloud student (± input clamp), blind student,
+  upstream's no-point-cloud policy, summary replacement, shorter training.
+- Experiments: RGB vs depth, Distillation grid, Frozen encoders, Camera shifts, Larger encoder (Exp 1–5);
+  Training budget (A), Expert labels (C), Perception noise (B), Label swap (D, G3), Value of vision (E: G1, G2, G4).
+- Metrics: turns, reward (was CRR), action error (was BC), spin mod 90° / 180° (was 4θ / 2θ).
+Next: the user wants to discuss how to present the results.
 
 **Follow-ups 1–7 of the inspection report: done 2026-12-01 01:05 UTC** (user-approved 2026-11-30: "run
 all the follow-ups"). Results are folded into every section of [[project/Results Inspection Report]] (one table of every
