@@ -1,8 +1,9 @@
 # Infra Contract
 
 What research code depends on from the GPU workflow. Since 2026-12-06 that is ml-infra, a separate
-repo shared across projects (`~/Git/ml-infra`; its `README.md` is the reference), configured by
-`mlinfra.yaml`; this project's usage is in `infra/GUIDE.md`. The move kept every guarantee below.
+repo shared across projects, pinned as the submodule `infra/ml-infra` (its `README.md` is the
+reference) and configured by `mlinfra.yaml`; this project's usage is in `infra/GUIDE.md`. The move
+kept every guarantee below; a change to the pin can change them, so check this note when moving it.
 This note lists only the guarantees and constraints that `dml/` relies on.
 
 ## Paths on an instance

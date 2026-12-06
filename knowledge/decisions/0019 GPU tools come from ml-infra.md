@@ -1,13 +1,18 @@
 # 0019 GPU tools come from ml-infra
 
 Date: 2026-12-06. Status: accepted by the user (asked for a reusable infra repo on 2026-12-05 and for this
-migration on 2026-12-06). Config: `mlinfra.yaml`, `.syncignore`, `infra/check.sh`; usage: `infra/GUIDE.md`.
+migration on 2026-12-06; asked the same day to push ml-infra to GitHub and pin it as a submodule, which
+replaced the editable-install-only form first recorded here). Config: `mlinfra.yaml`, `.syncignore`,
+`infra/check.sh`, `.gitmodules`; usage: `infra/GUIDE.md`.
 
 ## Decision
 
 The `gpu` CLI, code sync and the instance tools (`train`, `queue`, `ckpt`, `data`, `gpu-check`, `ws-init`)
-come from ml-infra, a separate repo (`~/Git/ml-infra`) installed as `gpu` with
-`uv tool install --editable`. This repo keeps only what is specific to it:
+come from ml-infra, a separate repo (`tom1484/ml-infra` on GitHub, private). This repo pins the commit it
+uses as the git submodule `infra/ml-infra` (URL `../ml-infra.git`); `ml_infra: infra/ml-infra` in
+`mlinfra.yaml` makes any installed `gpu` hand over to that copy inside this repo, so the commands and the
+tools `gpu init` installs come from the pinned commit. Code sync leaves the submodule out. This repo
+otherwise keeps only what is specific to it:
 
 - `mlinfra.yaml`: the settings that were in `infra/config.yaml`, plus the two image environments, the
   `isaacgym` recipe and asset, and the project's accounts. The accounts are the Vast team `synesthesia`
@@ -31,11 +36,17 @@ variables, run IDs, GCS layout, upload rules.
 ## Rejected
 
 - **Keep the in-repo copy.** Two copies drift apart; this one already lacked ml-infra's fixes.
-- **Vendor ml-infra as a submodule or package dependency.** Nothing on an instance imports it (the CLI
-  pushes the tools at `gpu init`), so a local editable install is enough.
+- **Only a local editable install, no pin** (the first form of this decision). Every checkout ran whatever
+  `~/Git/ml-infra` had checked out, so nothing recorded which tools a run used, and a collaborator had
+  no way to get them with the project. The user asked for the submodule.
+- **A package dependency (pip/uv from git).** Nothing on an instance imports ml-infra (the CLI pushes the
+  tools at `gpu init`), and the local `gpu` must run outside this project's Python 3.8 environment; a
+  submodule pins the same way without a second install per project.
 
 ## Checks
 
 On 2026-12-06, without renting: `gpu doctor` passed; ml-infra's end-to-end checks (40) passed on this
 project's published image; the Dockerfile in its new context built with every environment layer from
-cache. Not yet run on a rented GPU.
+cache. With the submodule: `gpu doctor` from `~/Git/ml-infra`'s install reported "the pinned copy,
+infra/ml-infra" (and the installed copy under `MLINFRA_NO_PIN=1`); code sync's file list has nothing
+under `infra/ml-infra`. Not yet run on a rented GPU.

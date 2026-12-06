@@ -285,8 +285,10 @@ Then: encoder probes; evaluations (step 10).
   - contact slots padded to 49; the reset patch; `initRotX`/`initRotXRandom`; `hideObjectRot`;
   - `objectSubset`/`objectAssign`; `policyRgb` camera; honoring `color: False`.
 - **Infra:** working ([[architecture/modules/Infra Contract]], `infra/GUIDE.md`).
-  - Since 2026-12-06 (user's request) the tools are ml-infra (`~/Git/ml-infra`), configured by
-    `mlinfra.yaml` ([[decisions/0019 GPU tools come from ml-infra]]); the in-repo copy (`infra/bin`, `cli`, `remote`, `tests`) is gone. Launches bill the
+  - Since 2026-12-06 (user's request) the tools are ml-infra (`tom1484/ml-infra`, private), pinned as
+    the submodule `infra/ml-infra` and configured by `mlinfra.yaml`
+    ([[decisions/0019 GPU tools come from ml-infra]]); the in-repo copy (`infra/bin`, `cli`, `remote`,
+    `tests`) is gone. Clone with `--recurse-submodules`; collaborators need access to both repos. Launches bill the
     Vast team `synesthesia` through `~/.config/mlinfra/vast-synesthesia.key`. Checked without renting:
     `gpu doctor`, ml-infra's end-to-end checks on this project's image, and a cached image build. Not yet
     on a rented GPU: on the first launch, read `gpu-check`'s Isaac Gym and project sections.

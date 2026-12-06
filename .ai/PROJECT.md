@@ -62,8 +62,9 @@ Project code:
 - `tests/`: CPU tests for `dml/`, runnable without Isaac Gym or a GPU. The commands that run
   them under Python 3.8 and 3.11 are in the plan's "Running the tests".
 - `mlinfra.yaml`, `infra/`: Vast.ai GPU workflow. The `gpu` CLI, code sync and the on-instance
-  `train` / `ckpt` / `data` tools are ml-infra, a separate repo (`~/Git/ml-infra`) shared
-  across projects; `mlinfra.yaml` holds this project's settings. `infra/` keeps the project's
+  `train` / `ckpt` / `data` tools are ml-infra, a separate repo (`tom1484/ml-infra`) shared
+  across projects and pinned here as the git submodule `infra/ml-infra` (`gpu` runs that copy);
+  `mlinfra.yaml` holds this project's settings. `infra/` keeps the project's
   part: the pinned Docker image (`infra/docker/`), smoke scripts, the `gpu-check` hook, and
   `infra/GUIDE.md` (this project's usage). Test results from when the tools lived here are in
   `infra/docs/VALIDATION.md`.
@@ -139,6 +140,7 @@ Two further rules apply here:
 - Update `knowledge/project/Current State.md` after meaningful changes to active work or next actions.
 - Record durable decisions with rationale and rejected alternatives under `knowledge/decisions/`.
 - When a run becomes part of a result, add its run ID and outcome to the matching note in `knowledge/experiments/`.
-- Changes to the GPU tools themselves go in the ml-infra repo, never in this one. When this
-  project's settings, image or usage change, update `mlinfra.yaml` and `infra/GUIDE.md`, not the
-  knowledge copies.
+- Changes to the GPU tools themselves go in the ml-infra repo (pushed there first), never in
+  this one; this repo only moves the `infra/ml-infra` pin ("Updating ml-infra" in
+  `infra/GUIDE.md`). When this project's settings, image or usage change, update `mlinfra.yaml`
+  and `infra/GUIDE.md`, not the knowledge copies.

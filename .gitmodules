@@ -1,0 +1,3 @@
+[submodule "infra/ml-infra"]
+	path = infra/ml-infra
+	url = ../ml-infra.git

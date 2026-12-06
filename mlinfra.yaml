@@ -6,6 +6,11 @@
 # and the instance label. Every run so far is under this prefix: don't rename it.
 project: in-hand-rotation
 
+# The ml-infra version this project uses: a git submodule. Here, any installed `gpu` runs this
+# copy. Clone with --recurse-submodules (or `git submodule update --init`); to update it:
+# infra/GUIDE.md, "Updating ml-infra".
+ml_infra: infra/ml-infra
+
 image:
   # Built from infra/docker/ (two environments, below). Instances launch the digest pinned in
   # infra/docker/IMAGE. To change packages: infra/GUIDE.md, "Changing the environment".

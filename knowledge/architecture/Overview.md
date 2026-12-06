@@ -12,7 +12,7 @@ Code-derived snapshot, 2026-10-28. This describes what exists. Planned code (`dm
 | RL training | `isaacgymenvs/train.py`, `rl_games/`, `cfg/config.yaml`, `cfg/train/AllegroArmMOARPPO.yaml` | PPO privileged ("teacher") policy |
 | Teacher→student pipeline | `isaacgymenvs/train_distillation.py`, `distillation/`, `cfg/config_distill.yaml` | `distill.bc_training=collect` saves demonstrations; `=warmup` trains a point-cloud student with offline BC |
 | Launchers | `scripts/*.sh` | upstream commands per task (`teacher_*`, `collect_*`, `bc_*`) |
-| GPU workflow | `mlinfra.yaml`, `infra/` | ml-infra (separate repo): Vast.ai instances, code sync, `train`/`ckpt`/`data` tools, GCS; `infra/` holds the pinned image, smoke scripts and `infra/GUIDE.md` |
+| GPU workflow | `mlinfra.yaml`, `infra/` | ml-infra (separate repo, pinned as the submodule `infra/ml-infra`): Vast.ai instances, code sync, `train`/`ckpt`/`data` tools, GCS; `infra/` holds the pinned image, smoke scripts and `infra/GUIDE.md` |
 
 ## Upstream data flow
 

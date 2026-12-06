@@ -1,14 +1,16 @@
 # infra: this project's part of the GPU workflow
 
 The GPU workflow (the `gpu` CLI, instance tools, code sync, `train`/`ckpt`/`data`) is ml-infra,
-a separate repo (`~/Git/ml-infra`) shared across projects. This project's settings are in
-`mlinfra.yaml` at the repo root. How this project uses it: [`GUIDE.md`](GUIDE.md).
+a separate repo (`tom1484/ml-infra`) shared across projects, pinned here as the submodule
+`ml-infra/`. This project's settings are in `mlinfra.yaml` at the repo root. How this project
+uses it: [`GUIDE.md`](GUIDE.md).
 
 What is here:
 
 | Path | What |
 | --- | --- |
-| `GUIDE.md` | this project's settings and accounts, the image, running the baseline, project-specific problems |
+| `GUIDE.md` | this project's settings and accounts, updating ml-infra, the image, running the baseline, project-specific problems |
+| `ml-infra/` | git submodule: the ml-infra version this project uses (`ml_infra` in `mlinfra.yaml`); `gpu` runs it |
 | `docker/` | the image's build context: `Dockerfile`, the two environments' inputs and lockfiles (`locks/`, `locks-feat/`), and `IMAGE`, the digest instances launch |
 | `check.sh` | project section of `gpu-check` (`remote.check`) |
 | `smoke/` | scaled-down upstream training scripts, timing and evaluation helpers |
