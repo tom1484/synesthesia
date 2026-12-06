@@ -36,7 +36,7 @@ earlier runs from `ckpt`/`data`.
 | Thing | Where | State |
 | --- | --- | --- |
 | GitHub repo | `origin`: `git@github.com:tom1484/synesthesia.git`, private; `upstream`: the published in-hand-rotation code | collaborator `xzhu399-dotcom` (2026-12-06) |
-| ml-infra | `git@github.com:tom1484/ml-infra.git`, private; submodule `infra/ml-infra` (URL `../ml-infra.git`, so it follows how `origin` was cloned) | owner only: collaborators need access to clone the submodule |
+| ml-infra | `git@github.com:tom1484/ml-infra.git`, private; submodule `infra/ml-infra` (URL `../ml-infra.git`, so it follows how `origin` was cloned) | collaborator `xzhu399-dotcom` invited with write access (2026-12-06; until they accept, the submodule won't clone for them) |
 | Vast team | `synesthesia`; its API key at `~/.config/mlinfra/vast-synesthesia.key` (`vast.api_key_file`) | launches bill the team. $28.00 credit on 2026-12-06, no instances |
 | GCP project and bucket | `dml-final-512920`; `gs://dml-final-512920-mlinfra` (US) | public access blocked |
 | Instance service account | `mlinfra-instances`, key at `~/.config/mlinfra/in-hand-rotation-gcs-sa.json` | can read and write this bucket only |
