@@ -1,5 +1,5 @@
 # Pip layer of the feature-extraction environment, installed on top of
-# feat-environment.yml. Edit this file, then run `infra/docker/lock.sh feat`.
+# feat-environment.yml. Edit this file, then run `gpu image lock feat`.
 --extra-index-url https://download.pytorch.org/whl/cu121
 torch==2.5.1+cu121     # same CUDA 12.1 runtime as the Isaac Gym environment
 numpy<2

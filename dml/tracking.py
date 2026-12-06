@@ -56,8 +56,9 @@ def resolve_mode(mode: str) -> str:
             return {"run": "online", "dryrun": "offline"}.get(env, env)
         return "online" if have_api_key() else "disabled"
     if mode == "online" and not have_api_key():
-        raise RuntimeError("wandb.mode=online, but there is no W&B API key. Set WANDB_API_KEY, or set "
-                           "wandb.key_file in infra/config.yaml and run `gpu init <alias>`")
+        raise RuntimeError("wandb.mode=online, but there is no W&B API key. Set WANDB_API_KEY, or "
+                           "save one where wandb.key_file says (`gpu config`; default ~/.config/mlinfra/wandb-key) "
+                           "and run `gpu init <alias>`")
     return mode
 
 

@@ -17,7 +17,7 @@
 - [[architecture/Overview]]: the system as implemented today
 - [[architecture/modules/Upstream Task and Distillation]]
 - [[architecture/modules/Infra Contract]]
-- [[plans/Infra Workflow Spec]]: original infra specification (implemented in `infra/`)
+- [[plans/Infra Workflow Spec]]: original infra specification (implemented in `infra/`, since 2026-12-06 in ml-infra)
 
 ## Knowledge areas
 

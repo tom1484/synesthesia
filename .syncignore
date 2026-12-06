@@ -1,0 +1,7 @@
+# Paths `gpu sync-up` / `gpu sync-down` never copy, on top of ml-infra's built-in list
+# (.git, caches, /runs/ /outputs/ /wandb/ /videos/ /checkpoints/ /datasets/ /pretrained/,
+# *.pt *.pth *.ckpt, credential-like files, mlinfra.local.yaml). Same gitignore subset:
+# `dir/` matches directories, a leading `/` anchors to the repo root.
+#
+# Upstream's demonstration collection writes here (large; datasets go to GCS with `data push`).
+/demonstration-*/

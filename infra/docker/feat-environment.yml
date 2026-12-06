@@ -3,7 +3,7 @@
 # It runs the frozen vision foundation models (DINOv2, CLIP, ...) that need a newer
 # Python and transformers than Isaac Gym's Python 3.8 allows. Nothing in it touches
 # the simulator.
-# Edit this file, then run `infra/docker/lock.sh feat` to regenerate locks-feat/.
+# Edit this file, then run `gpu image lock feat` to regenerate locks-feat/.
 name: feat
 channels:
   - conda-forge

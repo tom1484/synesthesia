@@ -1,9 +1,10 @@
 *.egg-info
 __pycache__
 *.pyc
-# mlinfra (infra/): local state, user config, training outputs
+# ml-infra (mlinfra.yaml): personal overrides; training outputs
+mlinfra.local.yaml
+# state of the old in-repo tools (before 2026-12-06); obsolete, safe to delete
 .mlinfra/
-infra/config.yaml
 /runs/
 /outputs/
 /wandb/

@@ -10,7 +10,7 @@ Python 3.8" question in [[project/Open Questions]].
   - location: `/opt/conda/envs/feat`, called as `python-feat`;
   - contents: Python 3.11, PyTorch 2.5.1 with CUDA 12.1, transformers 4.46.3, hydra-core 1.3.2;
   - lockfiles: `infra/docker/feat-environment.yml`, `feat-requirements.in` and `locks-feat/`, re-locked
-    with `infra/docker/lock.sh feat`.
+    with `gpu image lock feat` (`infra/docker/lock.sh feat` until 2026-12-06).
 - **The student ViT is our own code** (`dml/encoders/vit.py`). Everything that runs next to Isaac Gym
   (recording, encoder and policy training, evaluation) stays in the Python 3.8 environment with
   no new packages.

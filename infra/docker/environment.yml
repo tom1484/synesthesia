@@ -1,5 +1,5 @@
 # Conda layer of the remote ML environment (linux-64 only).
-# Edit this file, then run infra/docker/lock.sh to regenerate locks/.
+# Edit this file, then run `gpu image lock rl` to regenerate locks/.
 # The image is built from locks/, never from this file directly.
 name: rl
 channels:

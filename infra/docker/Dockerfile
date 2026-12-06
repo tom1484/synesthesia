@@ -1,13 +1,16 @@
 # syntax=docker/dockerfile:1.7
 #
-# Remote ML environment for Vast.ai GPU instances (Isaac Gym Preview 4 stack).
+# Remote ML environment for Vast.ai GPU instances (Isaac Gym Preview 4 stack), built
+# with ml-infra from the build context infra/docker/ (mlinfra.yaml `image`):
+#   gpu image lock rl|feat   re-resolve one environment's lockfiles (locks/, locks-feat/)
+#   gpu image build --push   build, push, record the digest in infra/docker/IMAGE
 #
-# Build context is infra/ (see infra/scripts/build-image). The image holds no
-# project source, no credentials and no Isaac Gym binaries: Isaac Gym is
-# installed at instance init from your own archive (infra/remote/bin/ws-init).
+# The image holds no project source, no credentials, no ml-infra tools (`gpu init` installs
+# them) and no Isaac Gym binaries: ml-infra's `isaacgym` recipe installs Isaac Gym at init
+# from your own archive (the `isaacgym` asset).
 #
 # Everything is pinned: base image by digest, apt by a dated Ubuntu archive
-# snapshot, conda/pip by the lockfiles in docker/locks/.
+# snapshot, conda/pip by the lockfiles in locks/ and locks-feat/.
 
 ARG UBUNTU_IMAGE=ubuntu:22.04@sha256:e0f80c829509ef4df9e76bd8944eb7b8ec25cbb379b112a7f9448b2c77a77c9b
 ARG MICROMAMBA_IMAGE=mambaorg/micromamba:1.5.10@sha256:e3797091302382ea841498bc93a7b0a50f7c1448333d5e946d2d1608d0c5f43d
@@ -35,7 +38,7 @@ COPY --from=micromamba /etc/ssl/certs/ca-certificates.crt /etc/ssl/certs/ca-cert
 COPY --from=micromamba /bin/micromamba /usr/local/bin/micromamba
 ENV MAMBA_ROOT_PREFIX=/opt/conda \
     MLINFRA_ENV=/opt/conda/envs/rl
-COPY docker/locks/ /tmp/locks/
+COPY locks/ /tmp/locks/
 RUN micromamba create -y -q -p "$MLINFRA_ENV" -f /tmp/locks/conda-linux-64.lock \
  && "$MLINFRA_ENV/bin/python" -m pip install --no-cache-dir --no-deps -r /tmp/locks/pip.lock.txt \
  && "$MLINFRA_ENV/bin/python" -m pip check \
@@ -52,7 +55,7 @@ ENV PATH=$MLINFRA_ENV/bin:$PATH
 # models that need a newer Python than Isaac Gym allows. It is not on PATH; run it
 # as `python-feat`. Its own lock directory keeps the layer above cached when it changes.
 ENV MLINFRA_FEAT_ENV=/opt/conda/envs/feat
-COPY docker/locks-feat/ /tmp/locks-feat/
+COPY locks-feat/ /tmp/locks-feat/
 RUN micromamba create -y -q -p "$MLINFRA_FEAT_ENV" -f /tmp/locks-feat/conda-linux-64.lock \
  && "$MLINFRA_FEAT_ENV/bin/python" -m pip install --no-cache-dir --no-deps -r /tmp/locks-feat/pip.lock.txt \
  && "$MLINFRA_FEAT_ENV/bin/python" -m pip check \
@@ -87,8 +90,8 @@ RUN sed -i \
 # (camera sensors). Compute-only training does not need them.
 ENV NVIDIA_VISIBLE_DEVICES=all \
     NVIDIA_DRIVER_CAPABILITIES=all
-COPY docker/files/nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json
-COPY docker/files/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
+COPY files/nvidia_icd.json /usr/share/vulkan/icd.d/nvidia_icd.json
+COPY files/10_nvidia.json /usr/share/glvnd/egl_vendor.d/10_nvidia.json
 
 # --- Google Cloud CLI (gcloud storage), pinned tarball verified by sha256
 RUN curl -fsSL -o /tmp/gcloud.tgz \
@@ -101,14 +104,8 @@ RUN curl -fsSL -o /tmp/gcloud.tgz \
  && /opt/google-cloud-sdk/bin/gcloud config set --installation component_manager/disable_update_check true
 ENV PATH=/opt/google-cloud-sdk/bin:$PATH
 
-# --- Remote tooling (ckpt, data, train, ws-init, ...) and shell setup
-COPY remote/ /opt/mlinfra/
-RUN chmod +x /opt/mlinfra/bin/* \
- && ln -s /opt/mlinfra/profile.sh /etc/profile.d/mlinfra.sh \
- && echo '[ -f /opt/mlinfra/profile.sh ] && . /opt/mlinfra/profile.sh' >> /root/.bashrc \
- # Vast attaches SSH logins to tmux unless this file exists; training sessions
- # are managed explicitly by `train`, so plain shells avoid nested tmux.
- && touch /root/.no_auto_tmux \
+# Vast attaches SSH logins to tmux unless this file exists; `train` manages tmux itself.
+RUN touch /root/.no_auto_tmux \
  && mkdir -p /workspace/project /workspace/datasets /workspace/pretrained \
              /workspace/checkpoints /workspace/outputs /workspace/runtime
 

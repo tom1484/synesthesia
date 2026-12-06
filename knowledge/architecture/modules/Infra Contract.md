@@ -1,7 +1,9 @@
 # Infra Contract
 
-What research code depends on from `infra/`. The authoritative reference is `infra/README.md`; usage
-is in `infra/GUIDE.md`. This note lists only the guarantees and constraints that `dml/` relies on.
+What research code depends on from the GPU workflow. Since 2026-12-06 that is ml-infra, a separate
+repo shared across projects (`~/Git/ml-infra`; its `README.md` is the reference), configured by
+`mlinfra.yaml`; this project's usage is in `infra/GUIDE.md`. The move kept every guarantee below.
+This note lists only the guarantees and constraints that `dml/` relies on.
 
 ## Paths on an instance
 
@@ -17,7 +19,7 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 
 ## `train`
 
-- Usage: `train --name NAME [--ckpt-auto SECS] -- CMD …`. The name is `[A-Za-z0-9._-]+`.
+- Usage: `train --name NAME [--ckpt-auto SECS] -- CMD …`. The name is `[A-Za-z0-9_-]+` (no `.`: tmux turns it into `_`).
 - `RUN_ID = <UTC YYYYmmdd-HHMMSS>-NAME`.
 - The placeholders `{RUN_ID}`, `{CKPT_DIR}` and `{OUT_DIR}` in the command are substituted. The same
   values are exported as `MLINFRA_RUN_ID`, `MLINFRA_CKPT_DIR` and `MLINFRA_OUT_DIR`.
@@ -42,10 +44,11 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 
 ## W&B
 
-- **Key:** `wandb.key_file` in `infra/config.yaml` (`~/.config/mlinfra/wandb-key`). `gpu init` copies it
+- **Key:** `wandb.key_file` (default `~/.config/mlinfra/wandb-key`). `gpu init` copies it
   to the instance, and `ws-init` writes it into the `api.wandb.ai` entry of `/root/.netrc`. No key, no
   W&B: `dml` runs then log to TensorBoard only.
-- **Defaults:** `WANDB_PROJECT` (infra `wandb.project`: `dml-final`) and, when set, `WANDB_ENTITY` are
+- **Defaults:** `WANDB_PROJECT` (`wandb.project` in `mlinfra.yaml`: `dml-final`) and `WANDB_ENTITY`
+  (`wandb.entity`: `cchen3011-georgia-institute-of-technology`, set explicitly since 2026-12-06) are
   exported on every instance. `dml`'s `wandb.project` and `wandb.entity` default to them, and off an
   instance to `dml-final` and the key's own user.
 - **Local files:** `/workspace/outputs/<RUN_ID>/wandb/`, not uploaded to GCS.
@@ -59,7 +62,8 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
 - **Repo-root directories:** `/runs/ /outputs/ /wandb/ /videos/ /checkpoints/ /datasets/ /pretrained/
   /demonstration-*/`.
 - **Files anywhere:** `*.pth *.pt *.ckpt *.tmp`, plus caches, `.git`, and credential-like files.
-- **Project additions:** extra patterns go in `.syncignore`.
+- **Project additions:** extra patterns go in `.syncignore`. Since 2026-12-06 `/demonstration-*/` is
+  one of them (ml-infra's built-in list doesn't have it).
 
 ## Environment
 
@@ -69,11 +73,10 @@ GCS prefix: `gs://dml-final-512920-mlinfra/in-hand-rotation/`.
   PyTorch 2.5.1 / CUDA 12.1, transformers 4.46.3 and hydra-core 1.3.2. It is used only by `extract`
   ([[decisions/0006 Teachers run in a separate Python 3.11 environment]]). Hugging Face weights cache
   under `HF_HOME=/workspace/pretrained/hf`. Both are in the image `py38-cu121-8a9790f078a1` (pushed
-  2026-10-29). `dev` was launched from the previous image and has the same environment installed from
-  `infra/docker/locks-feat/`. Instance tools need no new image: `gpu init` copies `infra/remote/` to
-  every instance.
-- **Isaac Gym** is installed per instance from GCS.
-- **Changing dependencies:** edit `infra/docker/{environment.yml,requirements.in}`, run `lock.sh`,
-  then `gpu image build --push`, and commit `infra/docker/`.
+  2026-10-29). Instance tools need no new image: `gpu init` installs ml-infra's into `/opt/mlinfra` on
+  every instance (the image's own older copy is replaced).
+- **Isaac Gym** is installed per instance from GCS (ml-infra's `isaacgym` recipe and asset).
+- **Changing dependencies:** edit an environment's inputs in `infra/docker/`, run
+  `gpu image lock rl|feat`, then `gpu image build --push`, and commit `infra/docker/`.
 - **Validated GPU:** an RTX 3060 12 GB. The Baoding smoke run used 512 envs and about 3 GB.
 - **Limits:** `max_instances: 2` and `max_price: 0.60` $/hr.

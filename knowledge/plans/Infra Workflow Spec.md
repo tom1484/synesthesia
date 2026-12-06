@@ -1,4 +1,6 @@
 > Status: **implemented** (see `infra/`). Moved here from `workflow_setup.md` on 2026-10-28.
+> Since 2026-12-06 the implementation is ml-infra, a separate repo shared across projects; this project's
+> settings are in `mlinfra.yaml` and its usage in `infra/GUIDE.md`.
 > This is the original specification. The implementation reference is `infra/README.md`, day-to-day usage is
 > `infra/GUIDE.md`, and verified results are in `infra/docs/VALIDATION.md`. Where they differ, the code and those docs win.
 

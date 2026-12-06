@@ -61,9 +61,11 @@ Project code:
   - Run stages as `python -m dml.stages.<stage> exp=<name>`; `extract` runs with `python-feat`.
 - `tests/`: CPU tests for `dml/`, runnable without Isaac Gym or a GPU. The commands that run
   them under Python 3.8 and 3.11 are in the plan's "Running the tests".
-- `infra/`: Vast.ai GPU workflow, covering the `gpu` CLI, the pinned Docker image, code
-  sync, and the on-instance `train` / `ckpt` / `data` tools. The reference is
-  `infra/README.md`, usage is in `infra/GUIDE.md`, and test results are in
+- `mlinfra.yaml`, `infra/`: Vast.ai GPU workflow. The `gpu` CLI, code sync and the on-instance
+  `train` / `ckpt` / `data` tools are ml-infra, a separate repo (`~/Git/ml-infra`) shared
+  across projects; `mlinfra.yaml` holds this project's settings. `infra/` keeps the project's
+  part: the pinned Docker image (`infra/docker/`), smoke scripts, the `gpu-check` hook, and
+  `infra/GUIDE.md` (this project's usage). Test results from when the tools lived here are in
   `infra/docs/VALIDATION.md`.
 
 Project docs and knowledge:
@@ -98,7 +100,7 @@ For substantial work:
 4. Follow only relevant links or folders; do not recursively load the knowledge tree.
 5. Inspect source code and tests whenever implementation behavior matters.
 
-For work that runs on GPU instances, also read `infra/GUIDE.md`. For anything that writes
+For work that runs on GPU instances, also read `infra/GUIDE.md` (and ml-infra's docs it points to). For anything that writes
 outputs or datasets, also read `knowledge/plans/Experiment Code Layout.md`.
 
 ## Sources of Truth
@@ -137,5 +139,6 @@ Two further rules apply here:
 - Update `knowledge/project/Current State.md` after meaningful changes to active work or next actions.
 - Record durable decisions with rationale and rejected alternatives under `knowledge/decisions/`.
 - When a run becomes part of a result, add its run ID and outcome to the matching note in `knowledge/experiments/`.
-- When `infra/` behavior changes, update `infra/README.md` and `infra/GUIDE.md`, not the
+- Changes to the GPU tools themselves go in the ml-infra repo, never in this one. When this
+  project's settings, image or usage change, update `mlinfra.yaml` and `infra/GUIDE.md`, not the
   knowledge copies.

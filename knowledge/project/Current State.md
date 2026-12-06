@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-05
+Updated: 2026-12-06
 
 ## Current Objective
 
@@ -256,7 +256,7 @@ Then: encoder probes; evaluations (step 10).
 
 ## Implementation Status
 
-- **Tests:** CPU suites green (`tests/` under Python 3.8 and 3.11; `infra/tests`).
+- **Tests:** CPU suites green (`tests/` under Python 3.8 and 3.11). The GPU tools' tests are in ml-infra.
   `tests/test_imagined_pc.py`'s Open3D comparisons skip on this Mac (Open3D won't load next to torch) and
   pass on instances (`pip install pytest` first; the image has none).
 - **Run on a GPU and checked:**
@@ -285,6 +285,11 @@ Then: encoder probes; evaluations (step 10).
   - contact slots padded to 49; the reset patch; `initRotX`/`initRotXRandom`; `hideObjectRot`;
   - `objectSubset`/`objectAssign`; `policyRgb` camera; honoring `color: False`.
 - **Infra:** working ([[architecture/modules/Infra Contract]], `infra/GUIDE.md`).
+  - Since 2026-12-06 (user's request) the tools are ml-infra (`~/Git/ml-infra`), configured by
+    `mlinfra.yaml` ([[decisions/0019 GPU tools come from ml-infra]]); the in-repo copy (`infra/bin`, `cli`, `remote`, `tests`) is gone. Launches bill the
+    Vast team `synesthesia` through `~/.config/mlinfra/vast-synesthesia.key`. Checked without renting:
+    `gpu doctor`, ml-infra's end-to-end checks on this project's image, and a cached image build. Not yet
+    on a rented GPU: on the first launch, read `gpu-check`'s Isaac Gym and project sections.
   - Always use `queue --stop-instance` for unattended runs.
   - `gpu launch` is now safe to run concurrently.
   - Data traps:

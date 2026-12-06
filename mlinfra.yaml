@@ -1,0 +1,49 @@
+# ml-infra project config: committed, shared with collaborators. The `gpu` CLI and the
+# instance tools come from the ml-infra repo; how this project uses them: infra/GUIDE.md.
+# Personal overrides: mlinfra.local.yaml (git-ignored). Every key and its default: `gpu config`.
+#
+# `project` is the GCS prefix (gs://<bucket>/in-hand-rotation/...), the default W&B project
+# and the instance label. Every run so far is under this prefix: don't rename it.
+project: in-hand-rotation
+
+image:
+  # Built from infra/docker/ (two environments, below). Instances launch the digest pinned in
+  # infra/docker/IMAGE. To change packages: infra/GUIDE.md, "Changing the environment".
+  repository: ghcr.io/tom1484/synesthesia-env
+  tag_prefix: py38-cu121
+  envs:
+    rl: {conda: environment.yml, pip: requirements.in, lock_dir: locks}                # Isaac Gym, `python`
+    feat: {conda: feat-environment.yml, pip: feat-requirements.in, lock_dir: locks-feat}  # `python-feat`
+
+remote:
+  path: [/opt/conda/envs/rl/bin]
+  env: {MAMBA_ROOT_PREFIX: /opt/conda}
+  recipes: [isaacgym]          # installs Isaac Gym from the asset below and builds gymtorch
+  check: infra/check.sh        # gpu-check: a PyTorch3D CUDA op and the python-feat environment
+  check_modules: [numpy, torch, torchvision, pytorch3d, open3d, hydra, gym, ray, tensorboard, wandb]
+
+assets:
+  isaacgym:                    # each person's own download (developer.nvidia.com/isaac-gym)
+    local: ~/Downloads/IsaacGym_Preview_4_Package.tar.tar
+    sha256: c51d77ac1144b91b356f439c7313d8d59468147e37187ebffe7cdbc3154fdb8f
+    gcs: gs://dml-final-512920-mlinfra/shared/isaacgym/IsaacGym_Preview_4_Package.tar.gz
+    file: IsaacGym_Preview_4_Package.tar.gz
+
+# This project's accounts: the Vast team `synesthesia`, the GCP project dml-final-512920 with
+# its bucket, and the W&B team below. Joining them: infra/GUIDE.md, "Collaborators".
+gcs:
+  project: dml-final-512920
+  bucket: dml-final-512920-mlinfra
+  # bucket-only service account key (`gpu gcs-setup`, or `--key-only` for a collaborator)
+  key_file: ~/.config/mlinfra/in-hand-rotation-gcs-sa.json
+
+wandb:
+  entity: cchen3011-georgia-institute-of-technology
+  project: dml-final
+
+vast:
+  # Each person saves an API key of the `synesthesia` Vast team here; launches bill that team.
+  api_key_file: ~/.config/mlinfra/vast-synesthesia.key
+  gpus: [RTX_4060, RTX_4060_Ti, RTX_3060, RTX_3070, RTX_4070]
+  max_price: 0.60              # $/hr ceiling when `gpu launch` picks an offer
+  min_cuda: 12.1               # host driver must support the image's CUDA 12.1

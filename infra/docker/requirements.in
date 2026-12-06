@@ -1,5 +1,5 @@
 # Pip layer of the remote ML environment, installed on top of environment.yml.
-# Edit this file, then run infra/docker/lock.sh to regenerate locks/.
+# Edit this file, then run `gpu image lock rl` to regenerate locks/.
 numpy==1.20.3          # keep pip from replacing conda's numpy
 hydra-core==1.3.2
 gym==0.23.1            # version used by IsaacGymEnvs

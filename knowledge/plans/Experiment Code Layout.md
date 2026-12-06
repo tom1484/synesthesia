@@ -54,7 +54,7 @@ when work on it starts.
 ```
 synesthesia/
 ├── isaacgymenvs/ rl_games/ distillation/ assets/ scripts/   upstream (minimal, marked patches)
-├── infra/                       GPU workflow (unchanged by this plan)
+├── infra/                       GPU workflow: image, smoke scripts (tools: ml-infra, mlinfra.yaml)
 ├── dml/
 │   ├── __init__.py
 │   ├── paths.py                 the only place that knows /workspace/* and MLINFRA_* env vars
