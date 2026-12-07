@@ -117,10 +117,12 @@ class RGBDriver:
         self.model.to(task.rl_device).eval()
         self.rig = rig
         self.last_fused = None
+        self.last_rgb = None  # the image the policy last saw, perception noise included (demo videos)
 
     @torch.no_grad()
     def act(self, obs) -> torch.Tensor:
         rgb = self.rig.capture()
+        self.last_rgb = rgb
         out = self.model(rgb, obs["student_obs"])
         self.last_fused = out["fused"]
         return torch.clamp(out["mu"], -1.0, 1.0)

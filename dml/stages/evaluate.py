@@ -14,7 +14,9 @@ Diagnostics: `evaluate.obs_rot_x` (rad) rotates the object orientation the polic
 the x axis, leaving the simulated object as it is; `evaluate.obs_quat_wrap` writes the observed
 quaternion with w <= 0 once an episode has turned half a turn (same orientation, other sign; after
 any obs_rot_x); `evaluate.trace` also writes every step of
-every episode to artifacts/eval/trace.npz (dml/sim/evaluate.py, Trace).
+every episode to artifacts/eval/trace.npz (dml/sim/evaluate.py, Trace). `evaluate.video_envs=N` (driver=rgb)
+also writes the policy camera's frames of envs 0..N-1 to artifacts/eval/video/ (dml/video.py), for demo
+videos; add `evaluate.overrides=[task.env.objectAssign=cycle]` to give env i shape i mod the set's size.
 """
 from __future__ import annotations
 
@@ -149,10 +151,22 @@ def evaluate(run: Run) -> None:
             occlusion.first_frame()
         return see(obs, turns) if transform else obs
 
+    frames = None
+    if int(e.get("video_envs", 0)) > 0:
+        if kind != "rgb":
+            raise ValueError("evaluate.video_envs records the policy camera: driver=rgb only")
+        from dml.video import FrameRecorder
+        frames = FrameRecorder(min(int(e.video_envs), task.num_envs))
+        run.log(f"recording the policy camera of envs 0-{frames.n - 1} for videos")
     episodes = run_episodes(task, driver.act, log=run.log,
-                            see=see_all if transform or occlusion is not None else None, trace=trace)
+                            see=see_all if transform or occlusion is not None else None, trace=trace,
+                            watch=(lambda turns, active: frames.record(driver.last_rgb, turns))
+                            if frames is not None else None)
     if occlusion is not None:
         occlusion.annotate(episodes, run.log)
+    if frames is not None:
+        frames.save(run.artifact("eval/video"), episodes)
+        run.log(f"video frames written to {run.artifact('eval/video')}")
     with open(run.artifact("eval/episodes.jsonl"), "w") as f:
         f.writelines(json.dumps(ep) + "\n" for ep in episodes)
     if trace is not None:
