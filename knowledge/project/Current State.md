@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-06
+Updated: 2026-12-07
 
 ## Current Objective
 
@@ -31,6 +31,21 @@ label-swap and analysis runs are in GCS with exit code 0; every training has `be
 - `lx` and `g4` are destroyed (lx 2026-12-04 22:10 UTC at the user's request, after the GCS check); no Vast
   instances remain. The user will discuss the results next.
 - Possible follow-up (not approved): full-data training stopped early, or chosen on held-out BC.
+
+**Presentation videos (2026-12-07, user's request):** `videos/demo-clean.mp4` and `videos/demo-occlude.mp4`
+(git-ignored; copies in `gs://dml-final-512920-mlinfra/in-hand-rotation/presentation/videos/`). Each is 15 s,
+912 x 912, a 2 x 2 grid of the four held-out shapes seen through the DINO+DA student's own camera
+(`rgb_dino-da_act_s0`, 224 x 224 scaled 2x, real time), with shape names and a turn counter that starts at 0
+with the clip. Frames: `evaluate.video_envs=32` with `task.env.objectAssign=cycle` (8 episodes per shape),
+runs `20261207-043842-vid_rgb_dino-da_act_clean` (CRR 809) and `20261207-044123-vid_rgb_dino-da_act_occlude1`
+(occlusion 30%, CRR 544; the box hides over 90% of the object in 21 of 32 episodes);
+`20261207-043814-vid_rgb_dino-da_act_clean` in GCS is a failed first try (Hydra parse error). Picks
+(`python -m dml.report.demo_video grid <frames> <out> --tiles ENV:START...`, START in 0.1 s steps): clean
+20:99 13:347 30:174 27:87; occluded 12:348 9:76 14:31 3:15. They are each shape's best stretch, not typical:
+the irregular block ended by tilting in all 8 episodes in both runs (occluded episode 3 tilts 2.6 s after its
+clip), and with the box the cylinder and irregular-block objects are fully hidden in every long episode.
+Instance `vid` (Vast 64511440, RTX 3060, $0.088/hr) stopped 2026-12-07 04:46 UTC; destroying it needs the
+user's OK (nothing on it is needed: frames and videos are in GCS).
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
