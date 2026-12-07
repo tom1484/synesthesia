@@ -44,8 +44,8 @@ runs `20261207-043842-vid_rgb_dino-da_act_clean` (CRR 809) and `20261207-044123-
 20:99 13:347 30:174 27:87; occluded 12:348 9:76 14:31 3:15. They are each shape's best stretch, not typical:
 the irregular block ended by tilting in all 8 episodes in both runs (occluded episode 3 tilts 2.6 s after its
 clip), and with the box the cylinder and irregular-block objects are fully hidden in every long episode.
-Instance `vid` (Vast 64511440, RTX 3060, $0.088/hr) stopped 2026-12-07 04:46 UTC; destroying it needs the
-user's OK (nothing on it is needed: frames and videos are in GCS).
+Instance `vid` (Vast 64511440, RTX 3060, $0.088/hr) destroyed 2026-12-07 at the user's request, after both
+runs were confirmed in GCS (exit 0, upload ok); no Vast instances remain. Credit $27.88 after it.
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
