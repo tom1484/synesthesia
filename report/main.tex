@@ -1,0 +1,225 @@
+% =====================================================================
+%  CS 8803 Final Report -- Distilling Depth Policy into RGB Policy for In-Hand Rotation
+%  Overleaf: upload this folder (main.tex and images/) as a new project,
+%  then compile with pdfLaTeX.
+% =====================================================================
+\documentclass[11pt]{article}
+\usepackage[margin=1in]{geometry}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage{microtype}
+\usepackage{amsmath}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage{graphicx}
+\usepackage{xcolor}
+\usepackage{caption}
+\usepackage{enumitem}
+\usepackage[compact]{titlesec}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.17}
+\usepackage[colorlinks=true,linkcolor=blue!50!black,citecolor=blue!50!black,urlcolor=blue!50!black]{hyperref}
+
+\captionsetup{font=small,labelfont=bf,skip=4pt}
+\setlength{\textfloatsep}{10pt plus 2pt minus 2pt}
+\setlength{\intextsep}{8pt plus 2pt minus 2pt}
+\renewcommand{\topfraction}{0.9}\renewcommand{\textfraction}{0.1}\renewcommand{\floatpagefraction}{0.8}
+\setlist{itemsep=1pt,topsep=2pt}
+\definecolor{depthblue}{HTML}{2F6DB5}
+\definecolor{rgborange}{HTML}{E07A2E}
+\definecolor{refgrey}{HTML}{B8C1CF}
+\definecolor{pclight}{HTML}{8FB3DE}
+
+\usepackage{titling}
+\setlength{\droptitle}{-4em}  % less space above the title
+
+\title{CS 8803 Final Report:\\ Distilling Depth Policy into RGB Policy for In-Hand Rotation}
+\author{Chu-Rong Chen \and Xingyu Zhu}
+\date{December 2026}
+
+\begin{document}
+\maketitle
+\vspace{-1em}
+
+\begin{abstract}
+Robot hands can rotate objects they have never seen by combining touch with a point cloud from a depth camera, but depth cameras need careful calibration and are less common than color cameras. We distill such a depth policy into a student that sees only a single color (RGB) image plus touch, and test two ways of ``teaching'' it 3D knowledge: pretraining its image encoder on large vision models, and training it to match the depth policy's internal 3D summary. In simulation, the RGB students reach 107--113\% of the depth policy's turns on held-out shapes, yet the teaching tricks are not the reason. On clean images neither of them adds anything, and a frozen encoder with random, never-trained weights works just as well. Looking for an explanation, we find that the 3D summary mostly describes the hand rather than the object, and that the depth policy fails when it cannot see the object. Pretraining helps only when the task is harder, such as copying a privileged expert or seeing corrupted images, and with the expert it helps mainly by reducing overfitting.
+\end{abstract}
+
+% ---------------------------------------------------------------------
+\section{Introduction}
+
+In-hand rotation means keeping an object turning inside a robot's fingers without dropping or tilting it. Robot Synesthesia~\cite{synesthesia} showed that an Allegro hand can do this, even for new objects, by combining 16 touch sensors with a point cloud from a depth camera. The price is the depth camera itself, which must be calibrated to the robot and is less common than a color camera. A color image is cheaper to get, but it is flat and does not directly give the 3D geometry that in-hand manipulation seems to need. To find out whether a color camera is enough, we distill the depth policy into a student that sees a color image instead, and ask two questions:
+\begin{enumerate}[label=\textbf{Q\arabic*.}]
+\item Can a policy that sees one RGB image plus touch match the depth-plus-touch policy, especially on shapes it never saw in training?
+\item Does ``distilling'' 3D knowledge into it help? We test (a) image encoders pretrained to imitate DINOv2~\cite{dinov2} and Depth Anything V2~\cite{depthanything}, and (b) a \emph{summary loss} that pulls the RGB policy's internal vector toward the depth policy's 3D summary.
+\end{enumerate}
+The answer to Q1 is yes: every RGB student that copies the depth policy does better than it on held-out shapes. The answer to Q2 is not what we expected, since on clean images neither trick helps. Most of this report is therefore a \textbf{failure analysis} that tries to explain both results. We find that the depth policy depends heavily on seeing the object (Section~\ref{sec:why}), that its 3D summary mostly describes the hand (Section~\ref{sec:probes}), that pretraining helps on a harder target mainly by reducing overfitting (Section~\ref{sec:expert}), and that image corruption breaks the two sensors in different ways (Section~\ref{sec:noise}).
+
+\textbf{Related work.} In-hand rotation has been learned from proprioception and adaptation~\cite{hora}, from touch alone~\cite{rotatewithoutseeing}, and from touch plus point clouds~\cite{synesthesia}, whose simulator, task and depth policy we reuse. As in that work, a teacher with privileged simulator state is trained with PPO~\cite{ppo}, and a student with realistic sensors then learns to imitate it. We did not use correction rounds in which the student drives~\cite{dagger}, although they are a known improvement. Theia~\cite{theia} distills several vision foundation models into one small encoder for robot learning, and we use its recipe to pretrain our encoders.
+
+% ---------------------------------------------------------------------
+\section{Method}
+
+\textbf{Task and evaluation.} In our task, a simulated Allegro hand mounted on an xArm (Isaac Gym~\cite{isaacgym}) has to keep an object rotating about one axis. The objects are 16 shapes from 4 families, with one shape per family \textbf{held out} from all training. Our main metric is \textbf{held-out turns}: the number of full rotations per episode on the 4 held-out shapes, averaged over 500 episodes of up to 50\,s that start from fixed initial states. One evaluation has a standard error (SE) of about 0.2 turns, and policies trained with different seeds differ by up to 0.3 turns, so we treat gaps under 0.6 turns between single-seed results as noise. Figure~\ref{fig:demo} shows the camera images that our RGB student sees, both clean and with the occluding box used in Section~\ref{sec:noise}.
+
+\begin{figure}[!htb]
+\centering
+\begin{minipage}[c]{0.63\linewidth}
+\includegraphics[width=0.485\linewidth]{images/demo_clean.png}\hfill\includegraphics[width=0.485\linewidth]{images/demo_occlude.png}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\linewidth}
+\caption{Camera images seen by the RGB student (DINO+DA encoder) on the four held-out shapes, without corruption (left) and with the occluding box from Section~\ref{sec:noise} (right). All frames were picked by hand.}
+\label{fig:demo}
+\end{minipage}
+\end{figure}
+
+\textbf{Policies.} The \emph{expert} is trained with PPO on simulator state that a real robot would not have, such as the object's exact position, velocity and shape, and is used only to provide demonstrations. The \emph{depth policy}, our reference, was trained by behavior cloning from 5.12\,M expert transitions, using the code and recipe of Robot Synesthesia~\cite{synesthesia}. A PointNet~\cite{pointnet} turns its point cloud into a 256-number \emph{3D summary}, and an action network combines this summary with touch and joint readings. Our \emph{RGB student} sees one $224\times224$ image taken from the depth camera's pose, plus the same touch and joint readings. A ViT-Tiny encoder~\cite{vit} (5.5\,M parameters) and a small fusion module turn these inputs into a 256-number vector, which goes into the same action network as in the depth policy. The student learns to copy the depth policy's actions on 640\,k recorded frames for 20 epochs, and we keep the checkpoint with the lowest validation error (measured on frames of the training shapes). We also train two control policies to separate the effect of the sensor from the effect of our training recipe: a \emph{point-cloud student} gets the depth policy's input but is trained with our recipe, and a \emph{blind student} gets only touch and joints.
+
+\textbf{Trick 1: pretrained encoders.} Following Theia~\cite{theia}, we pretrain ViT-Tiny on 100\,k images of the simulated scene so that its features imitate those of DINOv2-L (``DINO''), or of DINOv2-L and Depth Anything V2-L together (``DINO+DA''). We also test a DINO+DA encoder that is 4$\times$ larger (ViT-Small). Encoders are normally trained together with the policy, but we also test \emph{frozen} versions whose weights stay fixed, so that only the layers after the encoder learn. One of them, the \emph{frozen random} encoder, keeps its random starting weights and is never trained at all.
+\textbf{Trick 2: summary loss.} In addition to copying actions, the student's 256-number vector is trained to match the depth policy's 3D summary, normalized per channel (a cosine plus smooth-L1 loss, with weight 0.3).
+
+% ---------------------------------------------------------------------
+\section{Results}
+
+\subsection{Q1: RGB matches or beats depth on new shapes}
+All eleven RGB students that copy the depth policy score 6.36--6.74 held-out turns, against 5.95 for the depth policy itself, or 107--113\% of its turns (Figure~\ref{fig:main} shows eight of them). For the three students trained with three seeds, the lead is +0.41 to +0.59 turns (2--3 SE), which is real but small. In this setting, then, RGB plus touch does \emph{at least as well} as depth plus touch on new shapes, although on the training shapes the RGB students stay slightly behind (91--97\% of the depth policy's turns, or 7.37--7.86 against 8.08).
+
+\begin{figure}[!htb]
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  xbar, scale only axis, width=0.5\linewidth, height=4.2cm,
+  xmin=0, xmax=10, bar width=5.5pt,
+  xlabel={Turns per episode on held-out shapes},
+  symbolic y coords={ViTS,FDA,FDINO,FRand,DAsum,DA,DINO,Scratch,PC,Depth,Expert},
+  ytick={ViTS,FDA,FDINO,FRand,DAsum,DA,DINO,Scratch,PC,Depth,Expert},
+  bar shift=0pt,
+  yticklabels={DINO+DA ViT-Small (1 seed), Frozen DINO+DA (1 seed), Frozen DINO (1 seed),
+               Frozen random (1 seed), DINO+DA + summary loss, DINO+DA, DINO (1 seed), Scratch,
+               Point-cloud student (1 seed), \textbf{Depth policy}, Expert (privileged)},
+  yticklabel style={font=\small}, xticklabel style={font=\small}, xlabel style={font=\small},
+  nodes near coords, nodes near coords style={font=\scriptsize, /pgf/number format/fixed, /pgf/number format/precision=2, /pgf/number format/fixed zerofill},
+  enlarge y limits=0.06, axis x line*=bottom, axis y line*=left,
+  extra x ticks={5.95}, extra x tick labels={}, extra x tick style={grid=major, major grid style={depthblue, dashed}},
+]
+\addplot[fill=refgrey, draw=none] coordinates {(8.77,Expert)};
+\addplot[fill=depthblue, draw=none] coordinates {(5.95,Depth)};
+\addplot[fill=pclight, draw=none] coordinates {(5.87,PC)};
+\addplot[fill=rgborange, draw=none] coordinates {(6.53,Scratch) (6.42,DINO) (6.36,DA) (6.54,DAsum) (6.74,FRand) (6.59,FDINO) (6.44,FDA) (6.41,ViTS)};
+\end{axis}
+\end{tikzpicture}
+\caption{Held-out turns (500 episodes per policy). Orange bars are RGB students trained to copy the depth policy, whose score is marked by the dashed line. RGB rows without a note are means over 3 training seeds, and the expert and the depth policy are single runs.}
+\label{fig:main}
+\end{figure}
+
+\subsection{Failure analysis: why does the depth policy drop on new shapes?}\label{sec:why}
+We expected RGB to fall further behind on new shapes, but the opposite happened: the depth policy loses 26\% of its turns going from training to held-out shapes, while the scratch RGB student loses only 17\%. The depth policy also ends more held-out episodes by tilting the object (60\% of episodes, against 52--56\% for the RGB students). We tested three explanations for this drop. The first is \emph{calibration}: upstream adds a 1\,cm calibration error to the depth camera, but even with the exact camera pose the depth policy gets only 6.10 turns. The second is \emph{our training recipe}: a point-cloud student trained the same way as our RGB students gets 5.87, about the same as the depth policy, so the recipe does not explain the gap. The third is \emph{reliance on the object's points}. When we remove these points from the input, the depth policy collapses to 0.76 turns (measured on all shapes), while our point-cloud student still gets 3.25, which suggests that upstream's depth policy depends heavily on the object's geometry and may therefore be hurt more by an unfamiliar one. This explanation is plausible but not proven, especially since the depth policy is a single training run.
+
+\subsection{Q2: on clean images, neither trick adds anything}
+We trained every combination of three encoders (scratch, DINO and DINO+DA) and two targets (actions only, or actions plus the summary loss), with three seeds each. Every effect stayed within $\pm$0.4 turns (about 2 SE), and on average the summary loss changed turns by $-0.14$. Two more results in Figure~\ref{fig:main} support this finding: the \textbf{frozen random} encoder, whose weights were never trained, scores 6.74, the highest of all students, and the 4$\times$ larger encoder adds nothing (6.41). We think that with fixed colors and a single camera, a small encoder trained from scratch already learns everything the controller needs.
+
+\subsection{Failure analysis: R$^2$ probes of the 3D summary}\label{sec:probes}
+To understand why matching the 3D summary does not help, we fit linear probes that predict object properties and the summary itself from each representation. The probes are fit on training shapes and scored on held-out shapes (Table~\ref{tab:probes}), and an R$^2$ of 1 means that a linear model can read the quantity perfectly.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Linear-probe R$^2$ on held-out shapes. The ``3D summary'' column shows how much of the depth policy's summary a linear model recovers. RGB rows use the scratch encoder (probes: 3-seed means; summary column: seed 0).}
+\label{tab:probes}
+\begin{tabular}{lccc}
+\toprule
+Representation & Object position & Spin (mod 90$^\circ$) & 3D summary \\
+\midrule
+Joints + touch only & 0.75 & 0.62 & 0.77 \\
+Depth policy's 3D summary & 0.79 & 0.58 & 1.00 \\
+RGB student, actions only & \textbf{0.84} & \textbf{0.69} & 0.78 \\
+RGB student + summary loss & \textbf{0.84} & 0.68 & 0.72 \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Joints and touch alone already explain 77\% of the variance of the 3D summary, so the summary mostly describes the hand's own configuration and contacts, which the student receives as input anyway. As for the object, a student trained only to copy actions reads its position better than the summary does (0.84 against 0.79, or 0.83 when joints and touch are added to the summary). The summary loss does make the student's vector match the summary, raising their cosine similarity from about 0 to 0.81, but it leaves the object probes unchanged. The match also does not carry over to new shapes: the summary is recovered with an R$^2$ of 0.95 on training shapes but only 0.72 on held-out shapes, which is lower than with joints and touch alone.
+
+\subsection{Failure analysis: pretraining helps only by reducing overfitting}\label{sec:expert}
+One possible reason for the null result is that the depth policy is too easy a target, leaving pretraining nothing to add. We therefore made the target harder by having the student copy the \emph{expert} instead, whose actions depend on privileged state that the image cannot show. With this target, pretraining helps: on our first expert-label dataset, DINO+DA beats scratch by +0.55 held-out turns (3 seeds), and the gain is positive in every seed. To make sure that only the target changes, we then recorded a second dataset in which the expert drives and every frame stores both the expert's and the depth policy's actions. Table~\ref{tab:expert} reports the expert-label results on this dataset. With the depth policy's actions as labels on the same frames, pretraining gains only about +0.3 turns, so it is mainly the harder target, not the change of data, that makes pretraining useful.
+
+\begin{table}[!htb]
+\centering\small
+\caption{Copying the expert (second dataset): held-out turns (3 seeds; ``trained less'' 2 seeds) and held-out action error at the end of training (lower is better).}
+\label{tab:expert}
+\begin{tabular}{lcc}
+\toprule
+Encoder & Held-out turns & Held-out action error \\
+\midrule
+Scratch & 6.13 & 2.53 \\
+DINO / DINO+DA, fine-tuned & 6.95 / 6.80 & 2.02--2.09 \\
+\textbf{Frozen random} / frozen DINO+DA & \textbf{6.90} / 6.98 & 1.70 / 1.72 \\
+DINO+DA, trained less ($\frac14$ of the steps, 20\% of data) & \textbf{7.80} & 1.35 \\
+\midrule
+Depth policy (reference) & 5.95 & -- \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+However, a frozen random encoder does as well as the pretrained ones (6.90 against 6.80--6.98), so the gain does not come from pretrained knowledge. The action error shows what happens instead: on held-out shapes it is lowest after 1--3 epochs (1.2--1.4) and then rises, even though the error on training shapes keeps falling. Because the expert acts on information the student cannot see, a student that fits the expert closely picks up cues that only work for the 12 training shapes. The scratch encoder overfits the most and also gets the fewest held-out turns, while the frozen encoders, which can adapt the least, overfit the least. Simply training less limits this overfitting and gives our best result, 7.80 held-out turns (2 seeds). Our checkpoint rule hid this overfitting, because it picks the checkpoint with the lowest error on \emph{training} shapes.
+
+\subsection{Failure analysis: robustness to corrupted input}\label{sec:noise}
+At test time, we corrupted both cameras with the same masks: random holes, pixel dropout, and an occluding box. These results use one training seed per policy and report turns on all shapes, where the policies get 7.4--7.8 turns on clean images. The depth policy is barely affected by holes and pixel dropout (7.67 turns with 30\% holes, 7.22 with 80\% dropout), because its point cloud is resampled from the remaining pixels, which fills the gaps. This tolerance therefore comes from the point-cloud representation rather than from a better understanding of 3D. What does break the depth policy is losing sight of the object (Figure~\ref{fig:occ}): with over 95\% of the object hidden it gets 0.64 turns, while the DINO+DA RGB student still gets 3.76. Among the RGB students, pretraining matters a lot under corruption: with 30\% holes, DINO+DA gets 4.26 turns and scratch only 1.09. The summary loss, on the other hand, hurts every encoder under holes and occlusion, and with 30\% holes it lowers DINO+DA from 4.26 to 2.37 turns.
+
+\begin{figure}[!htb]
+\centering
+\begin{minipage}[c]{0.63\linewidth}
+\centering
+\begin{tikzpicture}
+\begin{axis}[
+  ybar, width=\linewidth, height=3.8cm, bar width=8pt,
+  ymin=0, ymax=8, ylabel={Turns}, ylabel style={font=\small},
+  symbolic x coords={a,b,c,d,e}, xtick=data,
+  xticklabels={$<$10\%,10--40\%,40--70\%,70--95\%,$>$95\%},
+  xlabel={Share of the object hidden by the occluder}, xlabel style={font=\small},
+  ticklabel style={font=\small},
+  legend style={font=\small, at={(0.5,1.04)}, anchor=south, draw=none, legend columns=2, /tikz/every even column/.append style={column sep=10pt}},
+  nodes near coords, nodes near coords style={font=\tiny, /pgf/number format/fixed, /pgf/number format/precision=2, /pgf/number format/fixed zerofill},
+  axis x line*=bottom, axis y line*=left, enlarge x limits=0.12,
+]
+\addplot[fill=depthblue, draw=none] coordinates {(a,6.75) (b,4.82) (c,3.18) (d,2.63) (e,0.64)};
+\addplot[fill=rgborange, draw=none] coordinates {(a,6.01) (b,6.35) (c,5.30) (d,4.74) (e,3.76)};
+\legend{Depth policy, RGB DINO+DA}
+\end{axis}
+\end{tikzpicture}
+\end{minipage}\hfill
+\begin{minipage}[c]{0.34\linewidth}
+\caption{Turns under 30\% occlusion (all shapes, 500 episodes, one training seed), with episodes grouped by how much of the object the box hides. The depth policy fails as the object disappears, while the DINO+DA RGB student degrades gradually.}
+\label{fig:occ}
+\end{minipage}
+\end{figure}
+
+\textbf{Camera shifts and the value of vision.} When the camera is moved by 1\,cm, RGB students trained at one exact camera pose drop more than the depth policy (5.22 turns for DINO+DA, against 6.45). The reason is that upstream trains the depth policy with a 1\,cm calibration error, so it has already seen small camera offsets. Indeed, when we retrain the DINO+DA student with the same 1\,cm jitter, it becomes at least as robust as the depth policy (7.00 turns at 1\,cm and 5.76 at 2\,cm, against 6.45 and 3.93). Finally, policies trained without any vision, namely our blind students and upstream's policy trained without the point cloud, reach only 4.2--4.5 turns on all shapes, against 7.3--7.7 with RGB or depth, so vision is worth about 40\% of the turns.
+
+% ---------------------------------------------------------------------
+\section{Discussion, Limitations and Conclusion}
+
+In simulation, an RGB-plus-touch student distilled from a depth-camera policy matches or beats that policy at rotating new shapes in the hand, but not for the reasons we planned. Neither pretrained encoders nor the summary loss adds anything on clean images, and the students' edge seems to come instead from a weakness of the depth policy. We think three lessons from the failure analysis apply beyond this project. (1) \emph{Check the teacher}: our reference policy generalizes worse than its own students, probably because it relies on seeing the object's points. (2) \emph{Use simple controls}: a frozen random encoder changed our reading of two results, showing that pretrained features were neither what made the students work on clean images nor the reason the pretrained encoders beat scratch on expert labels. (3) \emph{Choose checkpoints carefully}: selecting checkpoints on training shapes hid strong overfitting to those shapes.
+
+\textbf{Limitations.} All experiments are in simulation, with one task, one fixed camera, and fixed colors and lighting, a setting that probably leaves pretrained features little to do. In addition, the depth policy is a single training run, several results come from one seed, our students only imitate and never learn from their own mistakes, and our recipe uses far fewer training samples than upstream's (12\,M against 1.02\,B). As next steps, we plan to retest the two tricks in settings where they have room to help (expert targets, randomized colors and lighting, and training on corrupted images), to select checkpoints on shapes that were not used for training, and to add seeds.
+
+\textbf{Code.} The experiment pipeline is at \url{https://github.com/tom1484/synesthesia}, where each stage (data collection, encoder pretraining, policy training, evaluation, probes and demo videos) runs as a Hydra command. Our GPU tooling, which runs jobs on rented Vast.ai GPUs and stores every run in Google Cloud Storage, is at \url{https://github.com/tom1484/ml-infra}.
+
+% ---------------------------------------------------------------------
+{\footnotesize
+\begin{thebibliography}{99}\setlength{\itemsep}{0pt}
+\bibitem{synesthesia} Y.~Yuan, H.~Che, Y.~Qin, B.~Huang, Z.-H.~Yin, K.-W.~Lee, Y.~Wu, S.-C.~Lim, and X.~Wang. Robot Synesthesia: In-hand manipulation with visuotactile sensing. In \emph{ICRA}, 2024.
+\bibitem{dinov2} M.~Oquab et~al. DINOv2: Learning robust visual features without supervision. \emph{TMLR}, 2024.
+\bibitem{depthanything} L.~Yang, B.~Kang, Z.~Huang, Z.~Zhao, X.~Xu, J.~Feng, and H.~Zhao. Depth Anything V2. In \emph{NeurIPS}, 2024.
+\bibitem{hora} H.~Qi, A.~Kumar, R.~Calandra, Y.~Ma, and J.~Malik. In-hand object rotation via rapid motor adaptation. In \emph{CoRL}, 2022.
+\bibitem{rotatewithoutseeing} Z.-H.~Yin, B.~Huang, Y.~Qin, Q.~Chen, and X.~Wang. Rotating without seeing: Towards in-hand dexterity through touch. In \emph{RSS}, 2023.
+\bibitem{ppo} J.~Schulman, F.~Wolski, P.~Dhariwal, A.~Radford, and O.~Klimov. Proximal policy optimization algorithms. \emph{arXiv:1707.06347}, 2017.
+\bibitem{dagger} S.~Ross, G.~Gordon, and D.~Bagnell. A reduction of imitation learning and structured prediction to no-regret online learning. In \emph{AISTATS}, 2011.
+\bibitem{theia} J.~Shang, K.~Schmeckpeper, B.~B.~May, M.~V.~Minniti, T.~Kelestemur, D.~Watkins, and L.~Herlant. Theia: Distilling diverse vision foundation models for robot learning. In \emph{CoRL}, 2024.
+\bibitem{isaacgym} V.~Makoviychuk et~al. Isaac Gym: High performance GPU-based physics simulation for robot learning. In \emph{NeurIPS Datasets and Benchmarks}, 2021.
+\bibitem{pointnet} C.~R.~Qi, H.~Su, K.~Mo, and L.~J.~Guibas. PointNet: Deep learning on point sets for 3D classification and segmentation. In \emph{CVPR}, 2017.
+\bibitem{vit} A.~Dosovitskiy et~al. An image is worth 16x16 words: Transformers for image recognition at scale. In \emph{ICLR}, 2021.
+\end{thebibliography}
+}
+
+\end{document}
+
