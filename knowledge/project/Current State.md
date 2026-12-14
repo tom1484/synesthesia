@@ -51,7 +51,8 @@ runs were confirmed in GCS (exit 0, upload ok); no Vast instances remain. Credit
 one frame per tile with shape names and no turn counters (`demo_video grid-still`, same runs): clean
 20:144 13:407 30:234 27:147; occluded 12:438 9:121 14:76 3:120 (ENV:STEP). The occluding box moves between
 episodes, and the cylinder is hidden in every frame of its clip. The user's pre-review original was
-moved out of the repo (to their Downloads). Not compiled locally (no TeX).
+moved out of the repo (to their Downloads). Compiles to 6 pages on Overleaf, the page limit (user, 2026-12-14);
+no TeX locally.
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,
