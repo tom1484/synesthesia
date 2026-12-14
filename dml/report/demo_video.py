@@ -3,12 +3,14 @@
     python -m dml.report.demo_video pick  VIDEO_DIR [--seconds 15]
     python -m dml.report.demo_video still VIDEO_DIR ENV STEP OUT.png
     python -m dml.report.demo_video grid  VIDEO_DIR OUT.mp4 --tiles ENV:START [ENV:START ...] [--seconds 15]
+    python -m dml.report.demo_video grid-still VIDEO_DIR OUT.png --tiles ENV:STEP [ENV:STEP ...]
 
 `pick` lists, per shape, each recorded episode's turns, the window of `--seconds` in which it turned the
 most (start step and turns in it), and the share of the object its occlusion rectangle hides when the run
 had one. `grid` puts up to four windows side by side (2 x 2), each scaled up from the policy's 224 x 224
 image, labeled with the shape's name and a turn counter that starts at 0 with the clip. Frames are the
-policy's own, one per 0.1 s control step, shown in real time.
+policy's own, one per 0.1 s control step, shown in real time. `grid-still` writes one such 2 x 2 image
+(one frame per tile) with the shape names only, for a printed figure.
 
 Needs Pillow, and imageio-ffmpeg (or an `ffmpeg` on PATH) to write mp4; nothing from Isaac Gym.
 """
@@ -96,8 +98,10 @@ def tile_frames(video_dir: Path, env: int, start: int, frames: int, scale: int) 
     return pil, turns - turns[0], shape_name(ep["object"])
 
 
-def compose(tiles: Sequence[Tuple[List, np.ndarray, str]], gap: int, background=(255, 255, 255)) -> List:
-    """Frames of a 2-column grid of tiles, each labeled with its shape (top left) and turns (bottom left)."""
+def compose(tiles: Sequence[Tuple[List, np.ndarray, str]], gap: int, background=(255, 255, 255),
+            counters: bool = True) -> List:
+    """Frames of a 2-column grid of tiles, each labeled with its shape (top left) and, with `counters`,
+    turns (bottom left)."""
     from PIL import Image, ImageDraw
     w, h = tiles[0][0][0].size
     cols = 2 if len(tiles) > 1 else 1
@@ -114,7 +118,8 @@ def compose(tiles: Sequence[Tuple[List, np.ndarray, str]], gap: int, background=
             draw = ImageDraw.Draw(overlay)
             m = h // 28
             _label(draw, (m + 4, m + 4), name, font)
-            _label(draw, (m + 4, h - m - 4), f"{turns[k]:.1f} turns", font, anchor="ld")
+            if counters:
+                _label(draw, (m + 4, h - m - 4), f"{turns[k]:.1f} turns", font, anchor="ld")
             canvas.paste(Image.alpha_composite(tile, overlay).convert("RGB"), (x, y))
         out.append(canvas)
     return out
@@ -164,6 +169,12 @@ def main(argv=None) -> None:
     g.add_argument("--scale", type=int, default=2)
     g.add_argument("--gap", type=int, default=16)
     g.add_argument("--fps", type=float, default=30.0, help="output rate; each 0.1 s step is repeated to fill it")
+    gs = sub.add_parser("grid-still")
+    gs.add_argument("video_dir", type=Path)
+    gs.add_argument("out", type=Path)
+    gs.add_argument("--tiles", nargs="+", required=True, help="ENV:STEP per tile, up to four")
+    gs.add_argument("--scale", type=int, default=2)
+    gs.add_argument("--gap", type=int, default=16)
     a = ap.parse_args(argv)
     if a.cmd == "pick":
         for r in pick(a.video_dir, a.seconds):
@@ -172,6 +183,11 @@ def main(argv=None) -> None:
         from PIL import Image
         ep = next(e for e in load_index(a.video_dir)["envs"] if e["env"] == a.env)
         Image.fromarray(np.load(a.video_dir / ep["file"])["frames"][a.step]).save(a.out)
+    elif a.cmd == "grid-still":
+        tiles = [tile_frames(a.video_dir, int(t.split(":")[0]), int(t.split(":")[1]), 1, a.scale)
+                 for t in a.tiles]
+        compose(tiles, a.gap, counters=False)[0].save(a.out)
+        print(f"{a.out}: {len(tiles)} tiles")
     else:
         step = load_index(a.video_dir)["step_seconds"]
         frames = int(round(a.seconds / step))

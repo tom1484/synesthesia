@@ -1,6 +1,6 @@
 # Current State
 
-Updated: 2026-12-07
+Updated: 2026-12-14
 
 ## Current Objective
 
@@ -46,6 +46,12 @@ the irregular block ended by tilting in all 8 episodes in both runs (occluded ep
 clip), and with the box the cylinder and irregular-block objects are fully hidden in every long episode.
 Instance `vid` (Vast 64511440, RTX 3060, $0.088/hr) destroyed 2026-12-07 at the user's request, after both
 runs were confirmed in GCS (exit 0, upload ok); no Vast instances remain. Credit $27.88 after it.
+
+**Final report (2026-12-14):** `report/main.tex` with `report/images/` (untracked so far). Figure 1's stills are
+one frame per tile with shape names and no turn counters (`demo_video grid-still`, same runs): clean
+20:144 13:407 30:234 27:147; occluded 12:438 9:121 14:76 3:120 (ENV:STEP). The occluding box moves between
+episodes, and the cylinder is hidden in every frame of its clip. The review copy `report.orig.tex`,
+`report.patch` (diff to `report/main.tex`) and `report.wdiff.txt` sit in the repo root. Not compiled locally (no TeX).
 
 **Midpoint report (2026-12-02):** a paper-style summary of both experiment sets (Paper Plan Exp 1–5;
 noise and expert labels A, B, C) for collaborators, with setting, expectation, training results,

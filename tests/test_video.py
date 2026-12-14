@@ -50,3 +50,16 @@ def test_pick_and_grid_on_synthetic_frames(tmp_path):
     assert tiles[1][1][0] == 0.0 and tiles[1][1][-1] == pytest.approx(0.45, abs=1e-5)
     frames = demo_video.compose(tiles, gap=4)
     assert len(frames) == 10 and frames[0].size == (2 * 32 + 4, 2 * 32 + 4)
+    # A still has the shape name but no counter: the bottom-left corner stays the camera image.
+    out = tmp_path / "still.png"
+    demo_video.main(["grid-still", str(tmp_path), str(out), "--tiles", "0:5", "1:5", "--scale", "4", "--gap", "4"])
+    from PIL import Image
+    still, image = np.asarray(Image.open(out)), tiles_image(tmp_path, 0, 5, 4)
+    assert still.shape == (64, 2 * 64 + 4, 3)
+    np.testing.assert_array_equal(still[-12:, :12], image[-12:, :12])
+    assert not np.array_equal(still[:12, :12], image[:12, :12])
+
+
+def tiles_image(video_dir, env, step, scale):
+    from dml.report import demo_video
+    return np.asarray(demo_video.tile_frames(video_dir, env, step, 1, scale)[0][0].convert("RGB"))
