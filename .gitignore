@@ -10,3 +10,4 @@ mlinfra.local.yaml
 /wandb/
 /videos/
 /demonstration-*/
+.obsidian/
